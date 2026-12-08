@@ -155,6 +155,7 @@ def render_profile(
     model: str | None,
     project: str | None = None,
     role_dirs: Sequence[Path] = (),
+    effort: str | None = None,
 ) -> str:
     """Combine a role body with a tool adapter into a complete CAO profile.
 
@@ -167,17 +168,22 @@ def render_profile(
         model: Model ID to pin, or None to omit ``model:`` (tool default applies).
         project: Project slug to namespace the profile name with, or None for shared.
         role_dirs: Folders searched for a custom role's file.
+        effort: Reasoning-effort level, written under the adapter's ``effort_key`` (for
+            Claude, ``claudeConfig: {"effort": ...}``); None omits it.
 
     Returns:
         The profile text (frontmatter + body + optional "Tool notes" section).
 
     Raises:
-        ValueError: If the role file is missing or has no frontmatter.
+        ValueError: If the role file is missing or has no frontmatter, or the tool has no
+            effort setting.
     """
     parts = _split(load_role(role, role_dirs))
     if parts is None:
         raise ValueError(f"role {role} has no frontmatter")
     fm_lines, body = parts
+    if effort and not adapter.effort_key:
+        raise ValueError(f"tool {adapter.id!r} has no effort setting")
     out: list[str] = ["---", "name: " + profile_name(role, adapter.id, project)]
     for line in fm_lines:
         out.append(line)
@@ -186,6 +192,8 @@ def render_profile(
             out.append("provider: " + adapter.cao_provider)
             if model:
                 out.append("model: " + json.dumps(model))  # quoted: IDs may contain dots/colons
+            if effort:  # a JSON object is a YAML flow mapping, so CAO reads it as a dict
+                out.append(f"{adapter.effort_key}: " + json.dumps({"effort": effort}))
             for k, v in adapter.frontmatter.items():
                 out.append(f"{k}: {v}")
     out.append("---")

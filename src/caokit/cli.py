@@ -596,7 +596,10 @@ def cmd_role(a: argparse.Namespace) -> int:
                 kind = "built-in" if r.builtin else "custom"
                 bound = "not bound (add it with `caokit role add`)"
                 if r.binding:
-                    bound = f"{r.binding.tool}:{r.binding.model or '(tool default)'}"
+                    b = r.binding
+                    bound = f"{b.tool}:{b.model or '(tool default)'}"
+                    if b.effort:
+                        bound += f"@{b.effort}"
                 print(f"{r.name:<12} {kind:<9} {bound}")
                 if not r.builtin:
                     print(f"{'':<12} {r.file or 'role file missing'}")
@@ -610,7 +613,9 @@ def cmd_role(a: argparse.Namespace) -> int:
             print(f"Next: caokit install{scope}   # then uninstall the old profile if unused")
             return 0
         if not a.binding:
-            print("error: `caokit role add NAME TOOL[:MODEL]` needs a tool", file=sys.stderr)
+            print(
+                "error: `caokit role add NAME TOOL[:MODEL][@EFFORT]` needs a tool", file=sys.stderr
+            )
             return 2
         res = add_role(a.name, parse_binding(a.binding), a.config, repo, a.source)
     except (ConfigError, RoleError, CompanyError) as e:
@@ -783,7 +788,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     cc = co.add_parser("create", help="write caokit.toml")
     for role in ROLES:
-        cc.add_argument("--" + role, metavar="TOOL[:MODEL]")
+        cc.add_argument("--" + role, metavar="TOOL[:MODEL][@EFFORT]")
     cc.add_argument("--allow-soft-engineer", action="store_true")
     cc.add_argument("--allow-soft-general", action="store_true")
     cc.add_argument("--allow-single-provider", action="store_true")
@@ -813,8 +818,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         "--override",
         action="append",
         default=[],
-        metavar="ROLE=TOOL[:MODEL]",
-        help="override a role for this project (repeatable); ROLE=:MODEL keeps the tool",
+        metavar="ROLE=TOOL[:MODEL][@EFFORT]",
+        help="override a role for this project (repeatable): ROLE=TOOL[:MODEL][@EFFORT]; "
+        "ROLE=:MODEL keeps the tool, ROLE=@EFFORT changes only the effort",
     )
     ini.add_argument(
         "--force-project", action="store_true", help="overwrite an existing .caokit/caokit.toml"
@@ -823,7 +829,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     ro = sub.add_parser("role", help="list, add or remove custom roles")
     ro.add_argument("action", choices=["list", "add", "remove"])
     ro.add_argument("name", nargs="?", help="custom role name: lowercase letters and digits")
-    ro.add_argument("binding", nargs="?", metavar="TOOL[:MODEL]", help="add: what fills the role")
+    ro.add_argument(
+        "binding", nargs="?", metavar="TOOL[:MODEL][@EFFORT]", help="add: what fills the role"
+    )
     ro.add_argument("--project", metavar="REPO", help="act on this project, not the user level")
     ro.add_argument("--from", dest="source", metavar="FILE", help="add: copy this role file")
     ro.set_defaults(fn=cmd_role)

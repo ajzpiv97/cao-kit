@@ -16,6 +16,9 @@ vendor_map = { "gemini-" = "google", "claude-" = "anthropic", "gpt-" = "openai" 
 
 [frontmatter]
 
+[effort]
+unsupported = "CAO 2.5.4 does not pass `agy --effort`; pick the level through the model ID instead, e.g. gemini-4-neon-high"
+
 [roles.general]
 can_fill = "yes"                   # soft enforcement still requires --allow-soft-general
 

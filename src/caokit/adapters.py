@@ -103,6 +103,9 @@ class Adapter:
         roles: Per-role capability and recommended model.
         frontmatter: Fixed extra frontmatter fields for rendered profiles.
         notes: Text appended to every rendered profile as "Tool notes".
+        effort_levels: Reasoning-effort levels a profile may set; empty if the tool has none.
+        effort_key: Frontmatter mapping that carries ``effort`` (e.g. ``claudeConfig``).
+        effort_unsupported: Why the tool has no effort setting, for the error message.
     """
 
     id: str
@@ -121,6 +124,9 @@ class Adapter:
     frontmatter: dict[str, str]  # fixed extra frontmatter fields for this tool
     roles: dict[str, RoleCap]
     notes: str = ""  # appended to every rendered profile as "Tool notes"
+    effort_levels: tuple[str, ...] = ()  # empty: the tool has no effort setting
+    effort_key: str = ""
+    effort_unsupported: str = ""
 
     def cap(self, role: str) -> RoleCap:
         """Return what this tool can do for ``role``.
@@ -186,7 +192,20 @@ def load_adapter(tool: str) -> Adapter:
         frontmatter=dict(d.get("frontmatter", {})),
         roles=roles,
         notes=d.get("notes", {}).get("text", ""),
+        effort_levels=tuple(d.get("effort", {}).get("levels", ())),
+        effort_key=d.get("effort", {}).get("frontmatter_key", ""),
+        effort_unsupported=d.get("effort", {}).get("unsupported", ""),
     )
+
+
+def effort_error(adapter: Adapter, effort: str) -> str | None:
+    """Return why ``effort`` cannot be set on ``adapter``, or None if it can."""
+    if not adapter.effort_levels:
+        why = adapter.effort_unsupported or "CAO cannot pass one to it"
+        return f"tool {adapter.id!r} has no effort setting: {why}"
+    if effort not in adapter.effort_levels:
+        return f"effort {effort!r} is not one of {', '.join(adapter.effort_levels)}"
+    return None
 
 
 def vendor_of(adapter: Adapter, model: str | None) -> str:

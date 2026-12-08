@@ -18,6 +18,10 @@ vendor_map = { "" = "anthropic" }
 [frontmatter]
 permissionMode = "auto"
 
+[effort]
+levels = ["low", "medium", "high", "xhigh", "max"]   # `claude --effort`
+frontmatter_key = "claudeConfig"   # CAO 2.5.4 passes claudeConfig.effort to `claude --effort`
+
 [roles.general]
 can_fill = "yes"
 recommended_model = "opus"     # plans, dispatches and judges acceptance: the hardest calls
