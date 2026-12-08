@@ -26,6 +26,8 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           enable-cache: false   # no runtime dependencies, nothing to cache
+      - name: Python version
+        run: uv run --no-project python -VV
       - name: Lint
         run: uvx ruff check src tests
       - name: Format
