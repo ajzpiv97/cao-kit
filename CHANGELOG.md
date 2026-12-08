@@ -17,6 +17,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - `caokit stop --worker ID` stops one worker and leaves the session up. A live test (2026-11-16) showed the General cannot do this itself while its handoff to that worker is running: `caokit send` is refused, a typed message waits about two minutes, and the General then has no terminal ID to delete. Afterwards the command leaves a message in the General's CAO inbox, which it reads when next idle (about 90 seconds later in the live run, once Claude Code moved the waiting handoff to the background).
 
 ### Changed
+- CI runs on every Python from 3.11 to 3.15, not only 3.11 and 3.13, and the package lists 3.14 and 3.15 as supported. `requires-python` stays `>=3.11` with no upper bound.
 - Recommended Claude models swapped: `opus` for the General and `sonnet` for the engineer, matching the roster every live run used. The README example follows.
 - **The project folder is now `.caokit/`, not `.company/`**, following the convention of naming a tool's folder after the tool. In an existing project: `mv .company .caokit`, then `caokit init <repo>` (updates `.gitignore` and `ROSTER.md`) and `caokit install` again, because the role prompts name the folder. `caokit init` and the project commands say this when they find the old folder; nothing is moved for you.
 - A role name that is not built in is no longer a config error by itself; it is a custom role and is rejected by the roster rules if it has no role file.

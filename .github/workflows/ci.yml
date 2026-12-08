@@ -19,13 +19,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.13"]
+        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]   # every version requires-python allows
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3   # no moving major tag after v7
         with:
           python-version: ${{ matrix.python }}
           enable-cache: false   # no runtime dependencies, nothing to cache
+      - name: Python version
+        run: uv run --no-project python -VV
       - name: Lint
         run: uvx ruff check src tests
       - name: Format
