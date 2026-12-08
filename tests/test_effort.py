@@ -8,13 +8,15 @@ import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 from caokit import cli
 from caokit.adapters import load_adapter
 from caokit.company import CompanyError, parse_binding
 from caokit.config import Binding, ConfigError, dump_config, parse_config
-from caokit.init_project import init_project
+from caokit.init_project import init_project, render_roster_md
 from caokit.install import install_profiles
 from caokit.project import (
     Overrides,
@@ -210,6 +212,71 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn('[roles.auditor]\ntool = "claude"\nmodel = "opus"\neffort = "xhigh"\n',
                       self.cfg_path.read_text())  # fmt: skip
+
+
+class RosterMdTests(unittest.TestCase):
+    def test_model_cell_shows_effort(self):
+        ov = Overrides("myapp", roles={"engineer": {"effort": "high"}})
+        md = render_roster_md(apply_overrides(GOOD, ov), None)
+        self.assertIn("| engineer | `myapp_engineer-claude` | claude | opus@high | native |", md)
+        self.assertIn("| general | `myapp_general-claude` | claude | sonnet | native |", md)
+        self.assertIn("`@level` after a model is the role's reasoning effort.", md)
+
+    def test_effort_without_model(self):
+        ov = Overrides("myapp", roles={"scout": {"tool": "claude", "effort": "low"}})
+        md = render_roster_md(apply_overrides(GOOD, ov), None)
+        self.assertIn("| scout | `myapp_scout-claude` | claude | (tool default)@low |", md)
+
+    def test_no_effort_note_without_effort(self):
+        self.assertNotIn("reasoning effort", render_roster_md(GOOD, None))
+
+    def test_install_project_refreshes_the_roster(self):
+        repo = git_repo(self)
+        ov = Overrides("myapp")
+        init_project(repo, apply_overrides(GOOD, ov), overrides=ov)
+        # A hand edit after init, as the "already exists; edit it" error suggests.
+        ov.roles["engineer"] = {"effort": "high"}
+        (repo / ".caokit/caokit.toml").write_text(dump_overrides(ov))
+        self.assertNotIn("opus@high", (repo / ".caokit/ROSTER.md").read_text())
+        with tempfile.TemporaryDirectory() as t:
+            cfg_path = Path(t) / "caokit.toml"
+            cfg_path.write_text(dump_config(GOOD))
+            fake = FakeCao(Path(t) / "cao")
+            out, err = io.StringIO(), io.StringIO()
+            with (
+                mock.patch.dict("os.environ", {"CAO_HOME_DIR": str(Path(t) / "cao")}),
+                mock.patch(
+                    "caokit.cli.install_profiles",
+                    lambda c, h, **kw: install_profiles(c, h, fake, out=lambda *_: None, **kw),
+                ),
+                contextlib.redirect_stdout(out),
+                contextlib.redirect_stderr(err),
+            ):
+                code = cli.main(["--config", str(cfg_path), "install", "--project", str(repo)])
+        self.assertEqual(code, 0, err.getvalue())
+        self.assertIn(f"Updated {repo / '.caokit/ROSTER.md'}", out.getvalue())
+        self.assertIn("| claude | opus@high |", (repo / ".caokit/ROSTER.md").read_text())
+
+    def test_failed_install_leaves_the_roster_alone(self):
+        repo = git_repo(self)
+        ov = Overrides("myapp")
+        init_project(repo, apply_overrides(GOOD, ov), overrides=ov)
+        before = (repo / ".caokit/ROSTER.md").read_text()
+        ov.roles["engineer"] = {"effort": "high"}
+        (repo / ".caokit/caokit.toml").write_text(dump_overrides(ov))
+        with tempfile.TemporaryDirectory() as t:
+            cfg_path = Path(t) / "caokit.toml"
+            cfg_path.write_text(dump_config(GOOD))
+            failed = SimpleNamespace(failed=["myapp_engineer-claude"])
+            with (
+                mock.patch.dict("os.environ", {"CAO_HOME_DIR": str(Path(t) / "cao")}),
+                mock.patch("caokit.cli.install_profiles", lambda *_, **__: failed),
+                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stderr(io.StringIO()),
+            ):
+                code = cli.main(["--config", str(cfg_path), "install", "--project", str(repo)])
+        self.assertEqual(code, 1)
+        self.assertEqual((repo / ".caokit/ROSTER.md").read_text(), before)
 
 
 if __name__ == "__main__":
