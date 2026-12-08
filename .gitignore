@@ -11,3 +11,6 @@ dist/
 .coverage
 .mypy_cache/
 .ruff_cache/
+# graphify: local knowledge graph and machine-specific Claude Code hooks
+graphify-out/
+.claude/settings.local.json
