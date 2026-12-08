@@ -136,6 +136,8 @@ def add_role(
         ov.roles[role] = {"tool": binding.tool}
         if binding.model:
             ov.roles[role]["model"] = binding.model
+        if binding.effort:
+            ov.roles[role]["effort"] = binding.effort
         cfg = apply_overrides(base, ov, repo)
         config_file, config_text = Path(repo) / PROJECT_FILE, dump_overrides(ov)
     else:

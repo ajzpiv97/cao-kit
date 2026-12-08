@@ -13,22 +13,25 @@ class CompanyError(Exception):
 
 
 def parse_binding(spec: str) -> Binding:
-    """Parse a ``tool`` or ``tool:model`` command-line spec.
+    """Parse a ``tool[:model][@effort]`` command-line spec.
 
     Args:
-        spec: For example ``claude`` or ``antigravity:gemini-4-argon-high``.
+        spec: For example ``claude``, ``claude:sonnet@high`` or ``antigravity:gemini-4-neon-high``.
 
     Returns:
-        The binding; ``model`` is None when no ``:model`` part is given.
+        The binding; ``model`` and ``effort`` are None when their part is not given.
 
     Raises:
-        CompanyError: The tool part is empty.
+        CompanyError: The tool part is empty, or ``@`` is given without a level.
     """
-    # partition on the first ":" only, so model IDs may not contain one but tools never do.
-    tool, _, model = spec.partition(":")
+    # No model ID either tool reports contains "@" or ":", so both are unambiguous separators.
+    rest, at, effort = spec.partition("@")
+    tool, _, model = rest.partition(":")
     if not tool:
         raise CompanyError(f"empty tool in {spec!r}")
-    return Binding(tool, model or None)
+    if at and not effort:
+        raise CompanyError(f"empty effort after '@' in {spec!r}")
+    return Binding(tool, model or None, effort or None)
 
 
 def create_company(

@@ -22,15 +22,18 @@ class ConfigError(Exception):
 
 @dataclass
 class Binding:
-    """The tool (and optionally model) assigned to one role.
+    """The tool (and optionally model and reasoning effort) assigned to one role.
 
     Attributes:
         tool: Adapter ID, e.g. ``claude``.
         model: Model ID, or None to use the tool's own default.
+        effort: Reasoning-effort level, e.g. ``high``, or None to use the tool's own
+            setting. Whether the tool accepts it is a roster rule.
     """
 
     tool: str
     model: str | None = None  # None = use the tool's own default model
+    effort: str | None = None  # None = the tool's own setting (e.g. ~/.claude effortLevel)
 
 
 @dataclass
@@ -129,13 +132,14 @@ def parse_config(d: dict[str, Any]) -> Config:
         if r not in raw:
             raise ConfigError(f"missing role: roles.{r}")
         b = raw[r]
-        _only(b, {"tool", "model"}, "roles." + r)
+        _only(b, {"tool", "model", "effort"}, "roles." + r)
         if not isinstance(b.get("tool"), str) or not b["tool"]:
             raise ConfigError(f"roles.{r}.tool must be a non-empty string")
-        m = b.get("model")
-        if m is not None and (not isinstance(m, str) or not m):
-            raise ConfigError(f"roles.{r}.model must be a non-empty string")
-        roles[r] = Binding(b["tool"], m)
+        for k in ("model", "effort"):
+            v = b.get(k)
+            if v is not None and (not isinstance(v, str) or not v):
+                raise ConfigError(f"roles.{r}.{k} must be a non-empty string")
+        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"))
     for k in POLICY_KEYS:
         if not isinstance(pol.get(k, False), bool):
             raise ConfigError(f"policy.{k} must be true or false")
@@ -205,4 +209,6 @@ def dump_config(c: Config) -> str:
         out += ["", f"[roles.{r}]", f"tool = {q(b.tool)}"]
         if b.model:  # omit entirely when unset so the tool default applies
             out.append(f"model = {q(b.model)}")
+        if b.effort:
+            out.append(f"effort = {q(b.effort)}")
     return "\n".join(out) + "\n"

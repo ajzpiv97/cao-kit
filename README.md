@@ -138,7 +138,7 @@ edit the file, run `caokit install` and relaunch.
 
 - **A custom role is a role file plus a binding.** The file has the same format as the built-in ones:
   CAO frontmatter (`description`, `role`, `allowedTools`, `mcpServers`) and the instructions. The
-  binding is a `[roles.<name>]` table with `tool` and optional `model`.
+  binding is a `[roles.<name>]` table with `tool` and optional `model` and `effort`.
 - **The General picks it by its description.** `ROSTER.md` lists each custom role with its
   `description`, so write that line as "when to use this role".
 - **Limits come from the role file.** `allowedTools` is enforced natively on Claude and is advisory
@@ -205,11 +205,11 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | Command | Purpose |
 |---|---|
 | `caokit doctor` | Check CLIs, auth, CAO version, a single CAO install (uv tool only), the server and its web UI, and the roster |
-| `caokit company create [--general\|--engineer\|--scout\|--inspector TOOL[:MODEL]] [--force]` | Write `caokit.toml` (role to tool and model), with every guardrail checked; `--force` overwrites an existing file |
+| `caokit company create [--general\|--engineer\|--scout\|--inspector TOOL[:MODEL][@EFFORT]] [--force]` | Write `caokit.toml` (role to tool and model), with every guardrail checked; `--force` overwrites an existing file |
 | `caokit install [--project REPO]` | Render, validate, install and byte-verify profiles; `--replace-legacy` / `--remove-legacy` for old copies |
 | `caokit uninstall [--project REPO] [--yes]` | Remove a roster's profiles from CAO. Leftover `agent-context` copies are moved to a backup, not deleted |
-| `caokit init REPO [--name P] [--override ROLE=TOOL[:MODEL]] [--force-project]` | Scaffold `.caokit/` in a git repo; `--name` namespaces its profiles; `--force-project` overwrites an existing project file |
-| `caokit role list\|add\|remove [NAME] [TOOL[:MODEL]] [--project REPO] [--from FILE]` | Manage [custom roles](#custom-roles) beyond the four built-in ones |
+| `caokit init REPO [--name P] [--override ROLE=TOOL[:MODEL][@EFFORT]] [--force-project]` | Scaffold `.caokit/` in a git repo; `--name` namespaces its profiles; `--force-project` overwrites an existing project file |
+| `caokit role list\|add\|remove [NAME] [TOOL[:MODEL][@EFFORT]] [--project REPO] [--from FILE]` | Manage [custom roles](#custom-roles) beyond the four built-in ones |
 | `caokit reset [--yes]` | Back up CAO's state, reinstall CAO 2.5.4 and the profiles |
 
 **Running a session**
@@ -254,14 +254,43 @@ caokit launch ~/proj-a                                     # session cao-proja
 ```
 
 - Two layers: the user-level `caokit.toml`, then the project's `.caokit/caokit.toml` (git-ignored) with a
-  `[project] name`, optional `[policy]`, `[tasks]`, and per-role `tool`/`model` overrides.
-- Override forms: `role=tool`, `role=tool:model`, `role=:model` (keep the tool). Changing a role's tool
-  without a model drops the user-level model (a model ID from one tool means nothing to another).
+  `[project] name`, optional `[policy]`, `[tasks]`, and per-role `tool`/`model`/`effort` overrides.
+- Override forms: `role=tool`, `role=tool:model`, `role=:model` (keep the tool), each with an optional
+  `@effort`, and `role=@effort` (keep the tool and model). Changing a role's tool drops the
+  user-level model and effort unless you give them again (they mean nothing to another tool).
 - Names are `<project>_<role>-<tool>`; the project is 1-24 lowercase letters, digits or `-`.
 - All guardrails (cross-provider inspection, soft-tool opt-ins, model validation) re-run on the merged config.
 - Without `--name`, `init` uses shared `<role>-<tool>` profiles, and the session is named after the directory.
 - Each project is its own CAO session; one `cao-server` serves them all.
 - Remove a project's profiles with `caokit uninstall --project ~/proj-a --yes` (it touches only that project's names).
+
+### Reasoning effort
+
+A Claude role can set its own reasoning effort: `low`, `medium`, `high`, `xhigh` or `max`. Without
+one, the role uses `effortLevel` from `~/.claude/settings.json`, which applies to every Claude Code
+session on the machine.
+
+```toml
+[roles.general]
+tool = "claude"
+model = "opus"
+effort = "medium"
+
+[roles.engineer]
+tool = "claude"
+model = "sonnet"
+effort = "high"
+```
+
+- On the command line, add `@EFFORT` to a binding: `--engineer claude:sonnet@high`,
+  `--override engineer=:sonnet@high`, `--override general=@medium` (effort only), or
+  `caokit role add auditor claude:opus@xhigh`.
+- The profile gets `claudeConfig: {"effort": "high"}`, and CAO starts Claude Code with
+  `--effort high`. Reinstall (`caokit install`, or `--project REPO`) after a change.
+- `caokit role list` shows it as `claude:sonnet@high`.
+- An `effort` on an Antigravity role is rejected. `agy` 1.5.25 has an `--effort` flag, but CAO
+  2.5.4 never passes it, so choose the level through the model ID instead (for example
+  `gemini-4-neon-high`).
 
 ### Policy
 

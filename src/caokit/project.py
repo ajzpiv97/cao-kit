@@ -15,12 +15,13 @@ Example project file::
     allow_soft_engineer = false
     [roles.engineer]
     model = "sonnet"            # tool omitted: keep the user-level tool
+    effort = "high"             # Claude reasoning effort for this role
 """
 
 import json
 import tomllib
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +72,8 @@ class Overrides:
 
     Attributes:
         name: Project slug used to namespace profile names.
-        roles: For each overridden role, only the keys given: ``tool`` and/or ``model``.
+        roles: For each overridden role, only the keys given: ``tool``, ``model``
+            and/or ``effort``.
         policy: Policy switches the project sets explicitly.
         keep_archived_days: Days an archived task file is kept before ``tasks prune``
             deletes it; None keeps archived tasks forever.
@@ -121,7 +123,7 @@ def parse_overrides(d: dict[str, Any]) -> Overrides:
                 f"invalid role name: roles.{role} (a custom role uses lowercase letters and "
                 f"digits only; built-in: {', '.join(ROLES)})"
             )
-        _only(o, {"tool", "model"}, f"roles.{role}")
+        _only(o, {"tool", "model", "effort"}, f"roles.{role}")
         for k, v in o.items():
             if not isinstance(v, str) or not v:
                 raise ConfigError(f"roles.{role}.{k} must be a non-empty string")
@@ -205,9 +207,9 @@ def dump_overrides(ov: Overrides) -> str:
 def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Config:
     """Layer a project's overrides on the user-level config.
 
-    Merge rules, per role: a given ``tool``/``model`` replaces the base value. If the
-    tool changes and no model is given, the base model is dropped (a model ID from one
-    tool is meaningless for another), so the tool default applies until one is set.
+    Merge rules, per role: a given ``tool``/``model``/``effort`` replaces the base value.
+    If the tool changes, a base model or effort not given again is dropped (a model ID or
+    effort level from one tool is meaningless for another), so the tool default applies.
     A custom role may exist only in the project; it then needs a ``tool``.
 
     Args:
@@ -222,7 +224,7 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
     Raises:
         ConfigError: A role the user-level config does not bind is given without a tool.
     """
-    roles = {r: Binding(b.tool, b.model) for r, b in base.roles.items()}
+    roles = {r: replace(b) for r, b in base.roles.items()}
     for role, o in ov.roles.items():
         b = base.roles.get(role)
         if b is None:
@@ -230,16 +232,15 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
                 raise ConfigError(
                     f"roles.{role}: no tool; the user-level config does not bind this role"
                 )
-            roles[role] = Binding(o["tool"], o.get("model"))
+            roles[role] = Binding(o["tool"], o.get("model"), o.get("effort"))
             continue
         tool = o.get("tool", b.tool)
-        if "model" in o:
-            model: str | None = o["model"]
-        elif tool != b.tool:
-            model = None
-        else:
-            model = b.model
-        roles[role] = Binding(tool, model)
+        keep = tool == b.tool
+        roles[role] = Binding(
+            tool,
+            o.get("model", b.model if keep else None),
+            o.get("effort", b.effort if keep else None),
+        )
     return Config(
         roles={r: roles[r] for r in ordered_roles(roles)},
         role_dirs=((Path(repo) / PROJECT_ROLES,) if repo else ()) + tuple(base.role_dirs),
@@ -255,7 +256,8 @@ def parse_override_specs(specs: Sequence[str]) -> dict[str, dict[str, str]]:
     """Parse ``--override`` CLI values into per-role overrides.
 
     Accepted forms: ``role=tool``, ``role=tool:model`` and ``role=:model`` (model only,
-    keeping the user-level tool).
+    keeping the user-level tool), each optionally followed by ``@effort``; ``role=@effort``
+    sets only the effort.
 
     Args:
         specs: Values such as ``engineer=claude:sonnet``.
@@ -269,10 +271,11 @@ def parse_override_specs(specs: Sequence[str]) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for spec in specs:
         role, sep, rest = spec.partition("=")
-        if not sep or not ROLE_ID_RE.match(role) or not rest:
+        rest, at, effort = rest.partition("@")
+        if not sep or not ROLE_ID_RE.match(role) or not (rest or effort) or (at and not effort):
             raise ConfigError(
-                f"bad --override {spec!r}: use role=tool[:model] or role=:model "
-                f"(built-in roles: {', '.join(ROLES)}; custom roles by their name)"
+                f"bad --override {spec!r}: use role=tool[:model][@effort], role=:model[@effort] "
+                f"or role=@effort (built-in roles: {', '.join(ROLES)}; custom roles by their name)"
             )
         tool, _, model = rest.partition(":")
         entry: dict[str, str] = {}
@@ -280,6 +283,8 @@ def parse_override_specs(specs: Sequence[str]) -> dict[str, dict[str, str]]:
             entry["tool"] = tool
         if model:
             entry["model"] = model
+        if effort:
+            entry["effort"] = effort
         out[role] = {**out.get(role, {}), **entry}
     return out
 

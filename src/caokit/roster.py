@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, field
 
-from .adapters import ROLES, Adapter, AdapterError, load_adapter, vendor_of
+from .adapters import ROLES, Adapter, AdapterError, effort_error, load_adapter, vendor_of
 from .config import Config
 from .render import check_role_text, load_role
 
@@ -26,8 +26,9 @@ def check_roster(cfg: Config) -> Result:
     Rules: tools must exist and not be parked; a tool must be allowed to fill
     the role; a soft-enforcement engineer or General needs an explicit opt-in; the
     inspector must be independent of the engineer (different tool and model
-    vendor); a single-provider setup is flagged. A custom role must have a usable
-    role file, and on a soft-enforcement tool its limits are flagged as advisory.
+    vendor); an effort level must be one the tool accepts; a single-provider setup is
+    flagged. A custom role must have a usable role file, and on a soft-enforcement tool
+    its limits are flagged as advisory.
 
     Args:
         cfg: The configuration to check.
@@ -51,6 +52,8 @@ def check_roster(cfg: Config) -> Result:
             _check_custom_role(cfg, role, a, res)
         if not a.cap(role).can_fill:
             res.errors.append(f"roles.{role}: tool {b.tool!r} cannot fill the {role} role")
+        if b.effort and (why := effort_error(a, b.effort)):
+            res.errors.append(f"roles.{role}: {why}")
         # Soft enforcement means CAO cannot deny tools. The engineer has write + shell, and the
         # General is meant to have neither, so both need an explicit opt-in.
         opt_in = {"engineer": cfg.allow_soft_engineer, "general": cfg.allow_soft_general}
