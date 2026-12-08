@@ -260,6 +260,8 @@ caokit launch ~/proj-a                                     # session cao-proja
   user-level model and effort unless you give them again (they mean nothing to another tool).
 - Names are `<project>_<role>-<tool>`; the project is 1-24 lowercase letters, digits or `-`.
 - All guardrails (cross-provider inspection, soft-tool opt-ins, model validation) re-run on the merged config.
+- After editing `.caokit/caokit.toml` by hand, run `caokit install --project REPO`: it reinstalls the
+  profiles and rewrites `ROSTER.md`. `caokit init REPO` (no `--name`) rewrites `ROSTER.md` alone.
 - Without `--name`, `init` uses shared `<role>-<tool>` profiles, and the session is named after the directory.
 - Each project is its own CAO session; one `cao-server` serves them all.
 - Remove a project's profiles with `caokit uninstall --project ~/proj-a --yes` (it touches only that project's names).
@@ -287,7 +289,7 @@ effort = "high"
   `caokit role add auditor claude:opus@xhigh`.
 - The profile gets `claudeConfig: {"effort": "high"}`, and CAO starts Claude Code with
   `--effort high`. Reinstall (`caokit install`, or `--project REPO`) after a change.
-- `caokit role list` shows it as `claude:sonnet@high`.
+- `caokit role list` shows it as `claude:sonnet@high`, and `ROSTER.md` as `sonnet@high`.
 - An `effort` on an Antigravity role is rejected. `agy` 1.5.25 has an `--effort` flag, but CAO
   2.5.4 never passes it, so choose the level through the model ID instead (for example
   `gemini-4-neon-high`).

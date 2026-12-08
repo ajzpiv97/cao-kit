@@ -15,7 +15,7 @@ from .adapters import ROLES, AdapterError, adapter_ids, default_runner, load_ada
 from .company import CompanyError, create_company, parse_binding, write_company
 from .config import Binding, ConfigError, default_path, load_config
 from .doctor import format_report, run_doctor
-from .init_project import InitError, init_project
+from .init_project import InitError, init_project, write_roster
 from .install import (
     InstallError,
     cao_home,
@@ -157,6 +157,7 @@ def cmd_install(a: argparse.Namespace) -> int:
 
     Returns:
         0 on success, 1 on a config/roster error or if any profile failed to install.
+        In project mode, ``.caokit/ROSTER.md`` is rewritten after a successful install.
     """
     try:
         cfg = load_config(a.config)
@@ -167,6 +168,8 @@ def cmd_install(a: argparse.Namespace) -> int:
         home = cao_home()
         legacy = [] if a.project else find_legacy(home)  # legacy cleanup is machine-wide only
         res = install_profiles(cfg, home, replace_legacy=a.replace_legacy)
+        # The roster describes the same bindings, so keep it in step with the profiles.
+        roster = write_roster(Path(a.project), cfg) if a.project and not res.failed else None
     except (ConfigError, InstallError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
@@ -177,6 +180,8 @@ def cmd_install(a: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if roster:
+        print(f"Updated {roster}")
     if legacy:
         print(f"Legacy profiles still installed: {', '.join(legacy)}")
         do = a.remove_legacy

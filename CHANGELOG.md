@@ -23,6 +23,8 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - A role name that is not built in is no longer a config error by itself; it is a custom role and is rejected by the roster rules if it has no role file.
 
 ### Fixed
+- `ROSTER.md` shows a role's reasoning effort in the Model cell (`sonnet@high`), so the General sees the same binding as `caokit role list` and the profiles (#4).
+- `caokit install --project` rewrites `ROSTER.md` after a successful install, so a hand edit of `.caokit/caokit.toml` no longer leaves the roster out of date (#4).
 - `caokit launch --headless` exits 1 and says how to answer when the General opens on a menu and the launch prompt is not delivered (`cao` reports this with exit code 0).
 - `caokit send` prints the General's screen when it fails because the General is waiting on an interactive question.
 - `caokit init --name` suggests `caokit server` and `caokit launch` as next steps, not a raw `cao launch`.
