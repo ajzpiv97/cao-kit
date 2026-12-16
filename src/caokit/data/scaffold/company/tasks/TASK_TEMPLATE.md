@@ -2,7 +2,7 @@
 
 - **State:** PROPOSED
 - **Owner role:** <role, e.g. `engineer`; the General resolves it via ROSTER.md>
-- **Reviewer role:** <role `inspector`; its tool must differ from the owner's for source changes>
+- **Reviewer role:** <role `inspector` (its tool must differ from the owner's for source changes), or `none` when Roles skips it>
 - **Depends on:** <TASK-NNNN, TASK-NNNN, or `none`; the task is blocked until each is ACCEPTED>
 - **Created:** <YYYY-MM-DD>
 - **Approved by human:** <date and how, filled in only after approval>
@@ -28,7 +28,22 @@
 - `<exact artifact path>`
 - <source change, when authorized>
 
+## Roles
+
+One row for every role in `.caokit/ROSTER.md`, custom roles too. Approving the plan approves these choices; changing one later needs the human's approval.
+
+| Role | Included or skipped | Why |
+|---|---|---|
+| `engineer` | <included or skipped> | <one line> |
+| `scout` | <included or skipped> | <one line> |
+| `inspector` | <included or skipped> | <one line> |
+
+- **Review floor applies** (authentication, access rules, secrets, data deletion or CI): <yes | no>
+- **Review waived by the human:** <NONE, or their words and the date, also recorded in `.caokit/DECISIONS.md`>
+
 ## Acceptance checks (human must confirm)
+
+Leave out checks that only a skipped role could satisfy.
 
 - [ ] <observable criterion>
 - [ ] <observable criterion>
@@ -51,7 +66,7 @@ Filled in by the captain, with an estimate for every agent including the captain
 | <sub-task> | <ids or NONE> | <agent> | <reason> | <ids or NONE> | <tokens or low/med/high> |
 
 - **Total agents:** <n> (fast path: at most 2)
-- **Plan-path triggers hit:** <auth/secrets | data | dependency | external | ambiguity | >2 agents | NONE>
+- **Plan-path triggers hit:** <auth/access/secrets/CI | data | dependency | external | ambiguity | skipped default role | >2 agents | NONE>
 - **Clarification rounds so far:** 0
 
 ## Approval boundary

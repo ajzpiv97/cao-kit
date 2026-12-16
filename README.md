@@ -23,7 +23,7 @@ waits for your approval, then delegates to specialist coding-agent CLIs through
 [CAO](https://github.com/awslabs/cli-agent-orchestrator) (`cli-agent-orchestrator`).
 
 - **One agent to talk to.** The General takes the goal, writes the task file, dispatches an engineer,
-  a scout and an inspector, and reports back. You approve plans and accept results.
+  a scout and an inspector as the task needs, and reports back. You approve plans and accept results.
 - **Review comes from a different vendor.** Claude implements and Antigravity inspects Claude's code,
   re-running the task's validation commands itself. caokit refuses a roster where author and reviewer
   share a provider unless you opt in.
@@ -144,7 +144,7 @@ edit the file, run `caokit install` and relaunch.
 - **Limits come from the role file.** `allowedTools` is enforced natively on Claude and is advisory
   on Antigravity, which `role add` warns about. `"*"` is refused.
 - **Built-in roles cannot be replaced.** A file named `general.md` or `engineer.md` is ignored, and
-  a custom role never stands in for the inspector: source changes are still reviewed by it.
+  a custom role never stands in for the inspector: a review a task includes or requires is still its job.
 - **Names** are lowercase letters and digits. A project's role file wins over a user-level one with
   the same name, and a project can rebind a user-level role with `--override auditor=:sonnet`.
 - A project's `.caokit/roles/` is git-ignored like the rest of `.caokit/` except `contracts/`.
@@ -163,15 +163,21 @@ writes.
 ## Task workflow
 
 1. **Intake.** You state the goal. The General writes `.caokit/tasks/TASK-NNNN-<slug>.md` from the
-   template, then takes one of two paths:
+   template, chooses its roles (below), then takes one of two paths:
    - **Fast path**, for a clear task that needs at most two agents and meets no plan-path trigger:
      the General records `APPROVED` under the pre-authorised rule and dispatches without stopping.
      You review the output afterwards.
    - **Plan path**, for anything else: `State: PROPOSED`, a Team plan with a per-agent cost
      estimate, draft acceptance checks marked "human must confirm", then the General **stops** for
-     your approval. Triggers are auth or secrets, data deletion or migration, new dependencies,
-     anything external, ambiguity, or more than two agents. In Claude Code's plan mode approval is
-     always forced.
+     your approval. Triggers are auth, access rules, secrets or CI, data deletion or migration, new
+     dependencies, anything external, ambiguity, skipping a default role, or more than two agents. In
+     Claude Code's plan mode approval is always forced.
+
+   The task file lists every role as included or skipped, with why. By default, documentation needs
+   the engineer only, code adds the inspector, access rules also add an adversary if you have one,
+   and research is the scout plus the inspector. Approving the plan approves the roles. A change to
+   authentication, access rules, secrets, data deletion or CI is always reviewed by the inspector
+   unless you explicitly waive it, and the waiver goes in `DECISIONS.md`.
 2. **Approval.** Only your explicit approval moves a plan-path task to `APPROVED`, logged in
    `DECISIONS.md`. You own the acceptance checks and the allowed-path review.
 3. **Clarification.** Workers ask the General with `send_message`; the General answers from the task

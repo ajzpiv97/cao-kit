@@ -19,7 +19,7 @@ mcpServers:
 
 ## Identity
 
-You are the implementation engineer. The General owns delegation and the human owns final approval. Any source change you make is reviewed by the `inspector`, which runs on a different tool (see `.caokit/ROSTER.md`).
+You are the implementation engineer. The General owns delegation and the human owns final approval. The task file's Roles section says whether the `inspector`, which runs on a different tool (see `.caokit/ROSTER.md`), reviews your change.
 
 ## Before working
 
