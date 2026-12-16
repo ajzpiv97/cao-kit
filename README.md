@@ -181,8 +181,10 @@ writes.
    **Commands run** section with real output. The inspector re-runs the commands itself.
 5. **Acceptance procedure.** The General diffs every reported command against the allowlist and flags
    extras as a **contract breach**. It never accepts silently.
-6. **Accept.** Only your "accept" moves a task to `ACCEPTED`. There is nothing to tidy
-   up: the next `caokit tasks` archives the finished task file.
+6. **Accept.** Only you move a task to `ACCEPTED`: say "accept", or merge the work and tell the
+   General you merged. It does not detect the merge itself. Checks that had not passed are recorded as
+   waived, and it asks first if a serious finding or a required review is still open. There is nothing
+   to tidy up: the next `caokit tasks` archives the finished task file.
 
 Task files are the audit trail. Contracts live in `.caokit/contracts/` and are tracked by git; the
 rest of `.caokit/` is git-ignored.
@@ -338,7 +340,8 @@ With it on, the General dispatches each source-changing engineer through CAO's `
 - The General keeps the engineer's terminal until the task is accepted or cancelled, and sends rework to the same
   terminal, so one task is one worktree.
 - The inspector reviews and re-runs the validation commands inside that checkout (`cd <worktree> && ...`).
-- **You merge**: `git merge cao/<id>`, then `git branch -d cao/<id>`. caokit never merges or deletes branches.
+- **You merge**: `git merge cao/<id>`, then `git branch -d cao/<id>`. Tell the General you merged and it accepts
+  the task. caokit never merges or deletes branches.
 - A new worktree starts from the last commit, so uncommitted changes in your main checkout are not in it.
 - `.caokit/` is git-ignored, so agents read and write it at the project root, not in the checkout.
 - **Git-ignored files are not in the checkout** (`node_modules`, `.venv`, `.env`, build caches), and CAO deletes them

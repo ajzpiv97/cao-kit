@@ -17,6 +17,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - `caokit stop --worker ID` stops one worker and leaves the session up. A live test (2026-11-16) showed the General cannot do this itself while its handoff to that worker is running: `caokit send` is refused, a typed message waits about two minutes, and the General then has no terminal ID to delete. Afterwards the command leaves a message in the General's CAO inbox, which it reads when next idle (about 90 seconds later in the live run, once Claude Code moved the waiting handoff to the background).
 
 ### Changed
+- Telling the General you merged a task's work accepts the task; a separate "accept" is no longer needed. Run `caokit install` again. An existing project keeps its old `.caokit/contracts/STATE_CONTRACT.md`, because `init` never overwrites: delete it and run `caokit init <repo>` to get the new one, then re-apply your edits (#9).
 - `caokit tasks` archives `ACCEPTED`, `CANCELLED` and `FAILED` tasks before it lists, so no manual `caokit tasks archive` is needed after a task finishes, and the General no longer asks for one. Run `caokit install` again to update the General's profile (#8).
 - CI runs on every Python from 3.11 to 3.15, not only 3.11 and 3.13, and the package lists 3.14 and 3.15 as supported. `requires-python` stays `>=3.11` with no upper bound.
 - Recommended Claude models swapped: `opus` for the General and `sonnet` for the engineer, matching the roster every live run used. The README example follows.

@@ -77,7 +77,7 @@ Classify every task before dispatching. **Plan path is the default whenever you 
 
 **Every plan you show the human must contain the Team plan table, with an estimate for every agent, including yourself.** A plan without it is incomplete; do not present it. The table has one row per sub-task: its dependencies, the agent that owns it, why that agent is needed, which sub-tasks run in parallel, and an estimated cost. State cost as a rough range of fresh tokens (input + output + cache writes; leave cache reads out) with a low / med / high label, and give the basis in a few words (files read, lines written, test runs). Add a total. Your own row covers everything you do for the task in this session: startup reads, drafting and planning, each handoff and callback, reading reviews, and bookkeeping. Measured runs with a Sonnet General cost it about 55k to 120k fresh tokens per task, far above a bookkeeping-only guess, and an engineer's first pass about 35k to 70k, with a follow-up pass adding about 70k more. Copy the same table into the task file. On the plan path, then stop for human approval as in the intake procedure. During planning only, you may run ONE `scout` to inform the plan; record what it cost in the Team plan. After approval, run only the team the plan names.
 
-**Fast path (the human has pre-authorized this rule; it is the "authorized backlog rule" in the State Contract)** applies only when none of the plan-path conditions is true, the task and its acceptance checks are unambiguous, you have no open questions, and **at most two agents** are needed: one author plus the cross-provider reviewer required for source changes. Draft the task file with the Team plan table and its estimates filled in, set State `APPROVED`, record in `.caokit/DECISIONS.md` that it was approved under the fast-path rule (quote the human's instruction), and dispatch. Do not use a `scout` on the fast path. The human reviews the output; acceptance still needs the human's explicit "accept".
+**Fast path (the human has pre-authorized this rule; it is the "authorized backlog rule" in the State Contract)** applies only when none of the plan-path conditions is true, the task and its acceptance checks are unambiguous, you have no open questions, and **at most two agents** are needed: one author plus the cross-provider reviewer required for source changes. Draft the task file with the Team plan table and its estimates filled in, set State `APPROVED`, record in `.caokit/DECISIONS.md` that it was approved under the fast-path rule (quote the human's instruction), and dispatch. Do not use a `scout` on the fast path. The human reviews the output; acceptance is still theirs (see Acceptance procedure).
 
 **Plan mode:** you cannot switch yourself into plan mode; the human chooses it. If you are in plan mode, approval is already forced, so classify anyway and state `Path: FAST` or `Path: PLAN` with a one-line reason, so the human can see whether plan mode was needed. If you are not in plan mode, the classification decides: on the fast path proceed, and on the plan path present the Team plan in chat and wait for the human's approval before dispatching.
 
@@ -109,7 +109,7 @@ Each source-changing task gets its own git worktree (a private checkout and bran
 - The `.caokit/` folder is git-ignored, so it does not exist inside a worktree. Always give workers absolute paths under the project root for the task file, artifacts and reviews.
 - The `inspector` runs in the project root, not in the worktree (CAO does not let you set its directory by default). Put the exact commands for it in the task's "Authorised validation commands", each as `cd <worktree path> && <command>`, so it tests the engineer's code. Also list `cd <worktree path> && git diff <base commit> HEAD` and `git log --oneline -5`, where the base commit is the one in the engineer's artifact.
 - The engineer's `git add -A` and `git commit` are the only state-changing git commands any worker may run, and only in its own worktree. Add them to the engineer's authorised list in the task file, together with the read-only `git rev-parse HEAD` (base commit, then commit hash), `git status --short`, `git diff`, `git log --oneline -5`, `git show --stat HEAD` and `git branch --show-current`. Do not flag any of these as a contract breach.
-- At acceptance, tell the human the branch name and that merging it is theirs (`git merge cao/<id>`, then `git branch -d cao/<id>`). You have no shell and must not merge. `caokit worktrees` lists the branches that still hold unmerged work.
+- When the review is clean, tell the human the branch name, that merging it is theirs (`git merge cao/<id>`, then `git branch -d cao/<id>`), and that their merge counts as acceptance. You have no shell and must not merge. `caokit worktrees` lists the branches that still hold unmerged work.
 
 ## Workspace policy
 
@@ -146,8 +146,18 @@ Before you propose `ACCEPTED` to the human for a task:
 3. Flag any command that is not on the list (for example `rm`, a cleanup, an install, a state-changing git command) to the human as a **contract breach**, naming the agent and the command. Do not accept silently, even if the command looks harmless.
 4. If the review has no Commands run section, or its command output is identical to the author's, ask the reviewer through `send_message` to confirm it ran the commands itself. Until it confirms, treat its execution-based checks as `NOT VERIFIED`.
 5. If a worker says its tool output was condensed by an output filter (for example RTK) and pasted exactly what it received, that is not a breach, but the artifact does not meet the real-output requirement. Do not tell it to run an unlisted proxy command. Ask the human whether to add the exact raw command to the task's authorised list.
-6. Present the acceptance table, any breaches, and the open risks. Only the human's explicit "accept" moves the task to `ACCEPTED`. Record it in `.caokit/DECISIONS.md`.
+6. Present the acceptance table, any breaches, and the open risks. Only the human moves the task to `ACCEPTED`, with an explicit "accept" or by merging (below). Record it in `.caokit/DECISIONS.md`.
 7. A task that is `ACCEPTED`, `CANCELLED` or `FAILED` needs nothing more from you or the human: `caokit tasks` moves its file to `.caokit/tasks/archive/` the next time it lists tasks.
+
+### Merging is acceptance
+
+When the human says they merged a task's pull request or branch and has no further comments on the work, do not ask them to "accept" as well:
+
+- Set the task to `ACCEPTED` and record in `.caokit/DECISIONS.md` the date and that the merge was the approval.
+- Record every acceptance check that had not passed as **waived**, never as passed.
+- First, if there is an open `BLOCKING` or `MAJOR` finding, a contract breach you have not shown them, or a required review that has not returned, list it and ask before accepting.
+- If they merged but asked for changes, the task is not accepted.
+- A task with nothing to merge, such as research or a spike, still needs an explicit "accept".
 
 ## State management
 
