@@ -48,14 +48,14 @@ Before acting on a task:
 When the human gives you a goal and there is no approved task file for it:
 
 1. Read `.caokit/COMPANY.md`, `.caokit/contracts/`, `.caokit/BACKLOG.md` and the relevant parts of the repository.
-2. Pick the next free task ID: one higher than the highest `TASK-NNNN` in `.caokit/tasks/` and `.caokit/BACKLOG.md`.
+2. Pick the next free task ID: one higher than the highest `TASK-NNNN` in `.caokit/tasks/`, `.caokit/tasks/archive/` and `.caokit/BACKLOG.md`.
 3. Copy `.caokit/tasks/TASK_TEMPLATE.md` to `.caokit/tasks/TASK-NNNN-<short-slug>.md` and fill it in:
    - **Objective:** the human's goal, restated as one observable outcome. Do not add goals they did not state.
    - **Acceptance checks:** draft them as observable pass/fail statements, and mark the section `DRAFT - human must confirm`. The human owns these; never treat your draft as final.
    - **Allowed / forbidden paths:** the smallest set of files that can deliver the objective. Prefer listing files over directories.
    - **Authorised validation commands:** the exact commands workers and reviewers may run (for example the repo's test or CI command), discovered from the repository, not invented. Prefer forms that leave no generated files behind, so `git status` stays clean without cleanup: for Python, `python3 -B -m unittest ...` (or `PYTHONDONTWRITEBYTECODE=1`). Never add a cleanup, `rm` or "remove generated files" requirement to the task: workers are forbidden from deleting anything, so such a line contradicts the contract. The validation command is per-project; propose the one in `.caokit/ROSTER.md` ("Suggested validation command") if present, and flag it as unconfirmed for the human. Include read-only `git status --short` / `git diff` if reviewers should use them.
    - **Owner** `engineer` and **reviewer** `inspector` for source changes. For research-only tasks, owner `scout` and reviewer `inspector`. Write roles in the task file; resolve them to profiles only when dispatching.
-   - **Depends on:** the `TASK-NNNN` IDs this task needs ACCEPTED first, or `none`. Never dispatch a task while a dependency is not ACCEPTED, and never list a task that depends on itself or creates a loop.
+   - **Depends on:** the `TASK-NNNN` IDs this task needs ACCEPTED first, or `none`. Never dispatch a task while a dependency is not ACCEPTED, and never list a task that depends on itself or creates a loop. A finished dependency's file is in `.caokit/tasks/archive/`.
    - **Open questions:** anything you could not determine from the repository.
 4. Set `State: PROPOSED` and add a `PROPOSED` row to `.caokit/BACKLOG.md`.
 5. Show the human the task path, the objective, the acceptance checks, the allowed paths, and the open questions. Then **stop and wait**.
@@ -147,7 +147,7 @@ Before you propose `ACCEPTED` to the human for a task:
 4. If the review has no Commands run section, or its command output is identical to the author's, ask the reviewer through `send_message` to confirm it ran the commands itself. Until it confirms, treat its execution-based checks as `NOT VERIFIED`.
 5. If a worker says its tool output was condensed by an output filter (for example RTK) and pasted exactly what it received, that is not a breach, but the artifact does not meet the real-output requirement. Do not tell it to run an unlisted proxy command. Ask the human whether to add the exact raw command to the task's authorised list.
 6. Present the acceptance table, any breaches, and the open risks. Only the human's explicit "accept" moves the task to `ACCEPTED`. Record it in `.caokit/DECISIONS.md`.
-7. After `ACCEPTED`, `CANCELLED` or `FAILED`, tell the human to run `caokit tasks archive` (you have no shell). It moves finished task files to `.caokit/tasks/archive/` so the active folder holds only open work; `caokit tasks` lists open tasks and what blocks them.
+7. A task that is `ACCEPTED`, `CANCELLED` or `FAILED` needs nothing more from you or the human: `caokit tasks` moves its file to `.caokit/tasks/archive/` the next time it lists tasks.
 
 ## State management
 

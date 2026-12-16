@@ -181,7 +181,8 @@ writes.
    **Commands run** section with real output. The inspector re-runs the commands itself.
 5. **Acceptance procedure.** The General diffs every reported command against the allowlist and flags
    extras as a **contract breach**. It never accepts silently.
-6. **Accept.** Only your "accept" moves a task to `ACCEPTED`. Then run `caokit tasks archive`.
+6. **Accept.** Only your "accept" moves a task to `ACCEPTED`. There is nothing to tidy
+   up: the next `caokit tasks` archives the finished task file.
 
 Task files are the audit trail. Contracts live in `.caokit/contracts/` and are tracked by git; the
 rest of `.caokit/` is git-ignored.
@@ -227,7 +228,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 
 | Command | Purpose |
 |---|---|
-| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones) |
+| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones). Also archives finished task files |
 | `caokit tasks archive [REPO] [--delete]` | Move `ACCEPTED`, `CANCELLED` and `FAILED` tasks to `.caokit/tasks/archive/`; `--delete` removes them instead |
 | `caokit tasks policy [REPO] [--keep-archived-days N] [--worktrees on\|off]` | Set how long a project keeps archived tasks, and whether each task gets its own worktree |
 | `caokit tasks prune [REPO] [--days N] [--yes]` | Delete archived tasks older than the policy |
@@ -305,7 +306,8 @@ effort = "high"
 
 ### Keeping and pruning finished tasks
 
-`caokit tasks archive` moves finished tasks out of the active folder and stamps the archive date.
+`caokit tasks` moves finished tasks out of the active folder whenever it lists tasks, and stamps the
+archive date (`caokit tasks archive` does only that, without a listing).
 Archived tasks are kept until the project's policy says otherwise:
 
 ```bash
