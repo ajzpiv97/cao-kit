@@ -2,7 +2,9 @@
 
 ## Independence
 
-Whenever source code is modified, the primary reviewer must use a different provider from the authoring worker.
+The task's **Roles** section, approved with the plan, says whether a task is reviewed. When source code is reviewed, the primary reviewer must use a different provider from the authoring worker.
+
+A change to authentication, access rules, secrets, data deletion or CI is always reviewed this way, whatever the plan says. Only the human can waive that review, explicitly, and the waiver is recorded in `.caokit/DECISIONS.md`.
 
 ## Required review dimensions
 
