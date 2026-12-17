@@ -18,7 +18,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 
 ### Changed
 - `caokit tasks` archives `ACCEPTED`, `CANCELLED` and `FAILED` tasks before it lists, so no manual `caokit tasks archive` is needed after a task finishes, and the General no longer asks for one. Run `caokit install` again to update the General's profile (#8).
-- CI runs on every Python from 3.11 to 3.15 on pushes to `main`, and on 3.11 and 3.13 for pull requests, and the package lists 3.14 and 3.15 as supported. `requires-python` stays `>=3.11` with no upper bound.
+- CI runs on every Python from 3.11 to 3.15, not only 3.11 and 3.13, and the package lists 3.14 and 3.15 as supported. `requires-python` stays `>=3.11` with no upper bound.
 - Recommended Claude models swapped: `opus` for the General and `sonnet` for the engineer, matching the roster every live run used. The README example follows.
 - **The project folder is now `.caokit/`, not `.company/`**, following the convention of naming a tool's folder after the tool. In an existing project: `mv .company .caokit`, then `caokit init <repo>` (updates `.gitignore` and `ROSTER.md`) and `caokit install` again, because the role prompts name the folder. `caokit init` and the project commands say this when they find the old folder; nothing is moved for you.
 - A role name that is not built in is no longer a config error by itself; it is a custom role and is rejected by the roster rules if it has no role file.
