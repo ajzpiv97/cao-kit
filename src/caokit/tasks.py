@@ -1,10 +1,10 @@
-"""Read-only view of ``.caokit/tasks`` plus archiving of finished tasks."""
+"""Reading ``.caokit/tasks`` files, plus archiving of finished tasks."""
 
 import os
 import re
 import shutil
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 TERMINAL = frozenset({"ACCEPTED", "CANCELLED", "FAILED"})
@@ -12,6 +12,12 @@ _ID = re.compile(r"TASK-\d{4}")
 _STATE = re.compile(r"^- \*\*State:\*\*\s*([A-Z_]+)", re.M)
 _DEPS = re.compile(r"^- \*\*Depends on:\*\*(.*)$", re.M)
 _TITLE = re.compile(r"^# (TASK-\d{4}):\s*(.*)$", re.M)
+# Strict shapes: these values are passed to git and gh, so anything else reads as absent.
+_BRANCH = re.compile(r"^- \*\*Branch:\*\*[ \t]*`?(cao/[A-Za-z0-9_-]+)`?[ \t]*$", re.M)
+_COMMIT = re.compile(r"^- \*\*Commit:\*\*[ \t]*`?([0-9a-f]{7,40})`?[ \t]*$", re.M)
+_REVIEW = re.compile(
+    r"^- \*\*Review:\*\*[ \t]*`?([A-Z]+)(?:[ \t]+([0-9a-f]{7,40}))?`?[ \t]*$", re.M
+)
 
 
 class TaskError(Exception):
@@ -29,6 +35,10 @@ class Task:
     path: Path
     archived: bool = False
     blocked_by: tuple[str, ...] = field(default=(), compare=False)
+    branch: str = ""
+    commit: str = ""
+    review: str = ""
+    reviewed: str = ""  # the commit a CLEAN review covers
 
 
 def tasks_dir(repo: Path) -> Path:
@@ -47,6 +57,9 @@ def parse_task(path: Path, archived: bool = False) -> Task | None:
         return None
     state = _STATE.search(text)
     deps = _DEPS.search(text)
+    branch = _BRANCH.search(text)
+    commit = _COMMIT.search(text)
+    review = _REVIEW.search(text)
     return Task(
         id=title.group(1),
         title=title.group(2).strip(),
@@ -54,6 +67,19 @@ def parse_task(path: Path, archived: bool = False) -> Task | None:
         depends=tuple(dict.fromkeys(_ID.findall(deps.group(1)))) if deps else (),
         path=path,
         archived=archived,
+        branch=branch.group(1) if branch else "",
+        commit=commit.group(1) if commit else "",
+        review=review.group(1) if review else "",
+        reviewed=(review.group(2) or "") if review else "",
+    )
+
+
+def set_state(path: Path, state: str) -> None:
+    """Rewrite the task file's state line, leaving the rest of the file alone."""
+    text = path.read_text(encoding="utf-8")
+    path.write_text(
+        _STATE.sub(lambda m: m.group(0)[: -len(m.group(1))] + state, text, count=1),
+        encoding="utf-8",
     )
 
 
@@ -99,12 +125,9 @@ def with_blockers(tasks: list[Task]) -> list[Task]:
         raise TaskError("dependency loop: " + " -> ".join(loop))
     state = {t.id: t.state for t in tasks}
     return [
-        Task(
-            t.id, t.title, t.state, t.depends, t.path, t.archived,
-            tuple(d for d in t.depends if state.get(d) != "ACCEPTED"),
-        )
+        replace(t, blocked_by=tuple(d for d in t.depends if state.get(d) != "ACCEPTED"))
         for t in tasks
-    ]  # fmt: skip
+    ]
 
 
 def format_tasks(tasks: list[Task], show_all: bool = False) -> str:

@@ -122,7 +122,7 @@ Each source-changing task gets its own git worktree (a private checkout and bran
 
 - Dispatch the `engineer` with `use_worktree=true`. Never set it for the `scout` or the `inspector`.
 - CAO deletes the checkout when you call `delete_terminal` on that terminal and discards anything not committed. The engineer commits its work on its own branch (see the Engineer role), so a committed result survives. **Do not call `delete_terminal` on an engineer until its artifact records a commit hash**, and keep the terminal until the task is `ACCEPTED`, `CANCELLED` or `FAILED`.
-- The worktree is `<project root>/.cao/worktrees/<engineer terminal ID>` on branch `cao/<engineer terminal ID>`, cut from the repo's HEAD when the terminal is created. Record both in `.caokit/TEAM.md` and the task file as soon as you have the terminal ID.
+- The worktree is `<project root>/.cao/worktrees/<engineer terminal ID>` on branch `cao/<engineer terminal ID>`, cut from the repo's HEAD when the terminal is created. Record both in `.caokit/TEAM.md` and the task file as soon as you have the terminal ID. In the task file, put the branch on the `**Branch:**` line, and after each engineer callback put the artifact's commit hash on the `**Commit:**` line (add the lines under `**State:**` if the file lacks them). `caokit tasks` reads them to see your human's merge.
 - **Rework goes to the same engineer terminal** with `send_message`, never to a new engineer: a new worktree would start from HEAD without the first pass. The engineer makes a new commit on the same branch.
 - The `.caokit/` folder is git-ignored, so it does not exist inside a worktree. Always give workers absolute paths under the project root for the task file, artifacts and reviews.
 - The `inspector` runs in the project root, not in the worktree (CAO does not let you set its directory by default). Put the exact commands for it in the task's "Authorised validation commands", each as `cd <worktree path> && <command>`, so it tests the engineer's code. Also list `cd <worktree path> && git diff <base commit> HEAD` and `git log --oneline -5`, where the base commit is the one in the engineer's artifact.
@@ -177,6 +177,7 @@ When the human says they merged a task's pull request or branch and has no furth
 - First, if there is an open `BLOCKING` or `MAJOR` finding, a contract breach you have not shown them, or a required review that has not returned, list it and ask before accepting.
 - If they merged but asked for changes, the task is not accepted.
 - A task with nothing to merge, such as research or a spike, still needs an explicit "accept".
+- `caokit tasks` may have accepted the task already (a row in `.caokit/DECISIONS.md` says so). Leave it `ACCEPTED`, bring `.caokit/BACKLOG.md` and `.caokit/TEAM.md` in line, and if the human has comments on the merged work, draft a follow-up task.
 
 ## State management
 
@@ -185,6 +186,13 @@ Use the states defined in `.caokit/contracts/STATE_CONTRACT.md`.
 Update `.caokit/TEAM.md`, `.caokit/BACKLOG.md`, and `.caokit/DECISIONS.md` only when needed and only with facts supported by task artifacts or human decisions.
 
 When a review returns, set the task's `State` in the task file and in `.caokit/BACKLOG.md` in the same turn: `REVIEW_READY` when it has no blocking or major findings, `CHANGES_REQUESTED` when it does. Do the same when a worker finishes or a human decision changes the state. A stale state line is a defect, because `caokit tasks` reads it. On a task with no `inspector`, finished work with passing checks is `REVIEW_READY`: the human is the reviewer.
+
+Set the task file's `**Review:**` line in the same turn. `caokit tasks` accepts a merged `REVIEW_READY` task without asking anyone, on the strength of this line:
+
+- `CLEAN <commit>`: the review of that commit has no `BLOCKING` or `MAJOR` finding, and you have shown the human the acceptance table and any breach. Leave the hash out only when the task has no commit.
+- `FINDINGS`: it has one, or a breach you have not shown them.
+- `SKIPPED`: the plan skips the `inspector` or the human waived the review, and you have shown them any breach.
+- `PENDING`: anything else, including rework that has not been reviewed again.
 
 ## Failure behavior
 
