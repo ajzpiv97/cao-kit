@@ -277,7 +277,7 @@ def cmd_init(a: argparse.Namespace) -> int:
 
 
 def cmd_tasks(a: argparse.Namespace) -> int:
-    """Run ``caokit tasks [list|archive]``.
+    """Run ``caokit tasks [list|archive]``. Listing also archives finished tasks.
 
     Args:
         a: Parsed arguments (``action``, ``repo``, ``all``, ``delete``).
@@ -299,11 +299,27 @@ def cmd_tasks(a: argparse.Namespace) -> int:
             for t in done:
                 print(f"  {t.id} ({t.state})")
             return 0
+        _archive_in_passing(repo)
         print(format_tasks(with_blockers(load_tasks(repo)), show_all=a.all))
     except (TaskError, ConfigError, schedule.ScheduleError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     return 0
+
+
+def _archive_in_passing(repo: Path) -> None:
+    """Archive finished tasks before a listing. A failure never hides the listing.
+
+    Raises:
+        TaskError: The project has no tasks folder.
+    """
+    try:
+        done = archive_finished(repo)
+    except OSError as e:
+        print(f"warning: could not archive finished tasks: {e}", file=sys.stderr)
+        return
+    if done:
+        print("Archived " + ", ".join(t.id for t in done) + ".", file=sys.stderr)
 
 
 def _run(argv: Sequence[str]) -> int:

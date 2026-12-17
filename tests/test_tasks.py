@@ -1,6 +1,9 @@
+import contextlib
+import io
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from caokit.cli import main
 from caokit.tasks import TaskError, archive_finished, find_cycle, load_tasks, with_blockers
@@ -47,6 +50,34 @@ class TasksTests(unittest.TestCase):
         # an archived ACCEPTED dependency still counts as satisfied
         t = {x.id: x for x in with_blockers(load_tasks(self.repo))}
         self.assertEqual(t["TASK-0002"].blocked_by, ())
+
+    def run_cli(self, *argv):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = main(list(argv))
+        return code, out.getvalue(), err.getvalue()
+
+    def test_list_archives_finished_tasks(self):
+        _task(self.root, 1, "ACCEPTED")
+        _task(self.root, 2, "IN_PROGRESS", "TASK-0001")
+        code, out, err = self.run_cli("tasks", str(self.repo))
+        self.assertEqual(code, 0)
+        self.assertEqual(out, "TASK-0002  IN_PROGRESS        t2\n")
+        self.assertIn("TASK-0001", err)
+        self.assertTrue((self.root / "archive" / "TASK-0001-x.md").exists())
+        self.assertFalse((self.root / "TASK-0001-x.md").exists())
+        code, out, err = self.run_cli("tasks", "list", str(self.repo), "--all")
+        self.assertIn("TASK-0001  ACCEPTED           t1 [archived]", out)
+        self.assertEqual(err, "")
+
+    def test_list_still_prints_when_archiving_fails(self):
+        _task(self.root, 1, "ACCEPTED")
+        _task(self.root, 2, "APPROVED")
+        with mock.patch("shutil.move", side_effect=PermissionError("read-only")):
+            code, out, err = self.run_cli("tasks", str(self.repo))
+        self.assertEqual(code, 0)
+        self.assertIn("TASK-0002", out)
+        self.assertIn("could not archive", err)
 
     def test_delete_and_template_ignored(self):
         _task(self.root, 1, "CANCELLED")
