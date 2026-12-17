@@ -19,7 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]   # every version requires-python allows
+        # macOS runners are scarce, so pull requests run only the two checks `main` requires.
+        # Pushes to `main` run every version requires-python allows.
+        python: ${{ fromJSON(github.event_name == 'pull_request' && '["3.11","3.13"]' || '["3.11","3.12","3.13","3.14","3.15"]') }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3   # no moving major tag after v7

@@ -381,8 +381,8 @@ uvx mypy                                                          # strict types
 python3 -B -m unittest discover -s tests -t .                    # unit tests (a real-cao test runs if `cao` is installed)
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same four checks on macOS with every Python from 3.11 to 3.15 for
-every push to `main` and every pull request.
+CI (`.github/workflows/ci.yml`) runs the same four checks on macOS. A pull request runs Python 3.11
+and 3.13, to use fewer macOS runners. Every push to `main` runs all of 3.11 to 3.15.
 
 Ruff and mypy both target Python 3.11, the minimum (`requires-python = ">=3.11"`); caokit has no
 runtime dependencies. `uv tool install` fetches a suitable interpreter, so the system Python does
