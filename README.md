@@ -160,6 +160,39 @@ Keep `fs_write` in the General's profile. CAO's validator warns that it is "not 
 that is a gap in its own vocabulary check, and removing it would block the General's `.caokit/`
 writes.
 
+### Giving a role an MCP server
+
+Every profile declares one MCP server, `cao-mcp-server`, which is how a role reports back. CAO launches
+Claude with `--strict-mcp-config`, so a role sees **only** the servers its profile declares. Connectors
+synced from your claude.ai account (Google Docs, Drive, Sheets) are not declared in any file, so a
+CAO-launched role cannot reach them. To give a role a server, name it in `caokit.toml`:
+
+```bash
+caokit mcp add engineer docs --url https://mcp.example.com/mcp          # user level
+caokit mcp add scout notes --project ~/proj-a -- npx -y some-notes-server   # this project; local process after `--`
+caokit mcp list [--project ~/proj-a]
+caokit mcp remove scout notes --project ~/proj-a
+caokit install [--project ~/proj-a]                                     # renders the profile again
+```
+
+```toml
+[roles.engineer.mcp_servers.docs]
+url = "https://mcp.example.com/mcp"
+
+[roles.scout.mcp_servers.notes]
+command = "npx"
+args = ["-y", "some-notes-server"]
+```
+
+- A project's servers are added to the user-level ones, and a project server replaces a user-level one of
+  the same name. `ROSTER.md` gains an `MCP servers` column once any role has one.
+- A role can call **every** tool a server exposes, because CAO's tool limits cover only its own tools. So
+  `caokit mcp add` warns, and warns more for the General (it should coordinate, not edit) and for a soft
+  tool such as Antigravity, which registers the server in its own machine-wide config.
+- `env` and headers are not supported, so no secret is written into a plain-text profile. Use a server that
+  takes its credentials from its own login.
+- A change made with `--project` is logged in `.caokit/DECISIONS.md`, since it widens what a role can reach.
+
 ## Task workflow
 
 1. **Intake.** You state the goal. The General writes `.caokit/tasks/TASK-NNNN-<slug>.md` from the
@@ -220,6 +253,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | `caokit uninstall [--project REPO] [--yes]` | Remove a roster's profiles from CAO. Leftover `agent-context` copies are moved to a backup, not deleted |
 | `caokit init REPO [--name P] [--override ROLE=TOOL[:MODEL][@EFFORT]] [--force-project]` | Scaffold `.caokit/` in a git repo; `--name` namespaces its profiles; `--force-project` overwrites an existing project file |
 | `caokit role list\|add\|remove [NAME] [TOOL[:MODEL][@EFFORT]] [--project REPO] [--from FILE]` | Manage [custom roles](#custom-roles) beyond the four built-in ones |
+| `caokit mcp list\|add\|remove [ROLE] [NAME] [--url URL \| -- CMD ARG...] [--project REPO]` | Give a role extra [MCP servers](#giving-a-role-an-mcp-server) |
 | `caokit reset [--yes]` | Back up CAO's state, reinstall CAO 2.5.4 and the profiles |
 
 **Running a session**

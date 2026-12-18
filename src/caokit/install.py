@@ -63,7 +63,13 @@ def render_all(cfg: Config) -> dict[str, str]:
     for role, b in cfg.roles.items():
         name = profile_name(role, b.tool, cfg.project)
         out[name] = render_profile(
-            role, load_adapter(b.tool), b.model, cfg.project, cfg.role_dirs, b.effort
+            role,
+            load_adapter(b.tool),
+            b.model,
+            cfg.project,
+            cfg.role_dirs,
+            b.effort,
+            b.mcp_servers,
         )
     return out
 

@@ -5,6 +5,7 @@
 Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool install --prerelease allow caokit`.
 
 ### Added
+- `caokit mcp list|add|remove` gives a role extra MCP servers, which fixes a role that could not reach tools such as Google Docs (#18). A server is a local command or an http(s) URL under `[roles.<role>.mcp_servers.<name>]`, in the user-level config or a project's. It is written into the role's profile (`mcpServers` and an `@name` entry in `allowedTools`), and `ROSTER.md` shows it in a new `MCP servers` column. CAO starts Claude with `--strict-mcp-config`, so claude.ai connectors cannot be reached this way and a role needs a server its profile declares. Every server warns that its tools cannot be limited, with more warnings for the General and for soft tools. A project change is logged in `DECISIONS.md`. `env` and headers are not supported, so no secret lands in a profile. Run `caokit install` again afterwards.
 - Published on PyPI as `caokit`. `.github/workflows/release.yml` builds the package and uploads it through PyPI trusted publishing.
 - CI (`.github/workflows/ci.yml`): ruff, mypy and the unit tests on macOS with Python 3.11 and 3.13.
 - Versions are bumped with `bump-my-version` (configured in `pyproject.toml`), which updates both version strings and commits.

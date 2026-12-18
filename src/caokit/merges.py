@@ -13,9 +13,8 @@ from datetime import date
 from pathlib import Path
 
 from .adapters import Runner, default_runner
+from .decisions import append_decision
 from .tasks import TERMINAL, Task, load_tasks, set_state
-
-_HEADER = "# Decision Log\n\n| Date | Decision | Evidence | Human approval |\n|---|---|---|---|\n"
 
 
 @dataclass(frozen=True)
@@ -100,15 +99,15 @@ def _hold_reason(task: Task) -> str:
 
 def _record(repo: Path, task: Task, evidence: str, today: str) -> None:
     """Log the approval once, then set the state, so a crash between the two is repaired."""
-    log = repo / ".caokit" / "DECISIONS.md"
-    text = log.read_text(encoding="utf-8") if log.exists() else _HEADER
     marker = f"{task.id} accepted on merge"
-    if marker not in text:
-        row = (
-            f"| {today} | {marker}; acceptance checks not recorded as passed are waived "
-            f"| {evidence} | The human's merge |"
-        )
-        log.write_text(f"{text.rstrip()}\n{row}\n", encoding="utf-8")
+    append_decision(
+        repo,
+        today,
+        f"{marker}; acceptance checks not recorded as passed are waived",
+        evidence,
+        "The human's merge",
+        once=marker,
+    )
     set_state(task.path, "ACCEPTED")
 
 

@@ -10,6 +10,15 @@ from typing import Any
 
 from .adapters import ROLE_ID_RE, ROLES, ordered_roles
 from .render import validate_project_name
+from .servers import (
+    _COMMAND_RE,
+    _URL_RE,
+    RESERVED_SERVERS,
+    SERVER_NAME_RE,
+    HttpServer,
+    McpServer,
+    StdioServer,
+)
 
 SCHEMA = 1
 POLICY_KEYS = ("allow_soft_engineer", "allow_soft_general", "allow_single_provider")
@@ -29,11 +38,14 @@ class Binding:
         model: Model ID, or None to use the tool's own default.
         effort: Reasoning-effort level, e.g. ``high``, or None to use the tool's own
             setting. Whether the tool accepts it is a roster rule.
+        mcp_servers: Extra MCP servers the role may use, by name, on top of
+            ``cao-mcp-server``. CAO cannot limit which of a server's tools the role calls.
     """
 
     tool: str
     model: str | None = None  # None = use the tool's own default model
     effort: str | None = None  # None = the tool's own setting (e.g. ~/.claude effortLevel)
+    mcp_servers: dict[str, McpServer] = field(default_factory=dict)
 
 
 @dataclass
@@ -98,6 +110,66 @@ def _parse_project_name(raw: Any) -> str | None:
         raise ConfigError(str(e)) from e
 
 
+def parse_mcp_servers(raw: Any, where: str) -> dict[str, McpServer]:
+    """Validate a ``mcp_servers`` table and build the servers.
+
+    Args:
+        raw: The parsed table: server name to ``{command, args}`` or ``{url}``.
+        where: Config path used in error messages, e.g. ``roles.general.mcp_servers``.
+
+    Returns:
+        The servers by name, in the order written.
+
+    Raises:
+        ConfigError: A bad name, an unknown key (``env`` and headers are not supported, so
+            no secret lands in a profile), a server that is not exactly stdio or http, or
+            a command or URL that is not plainly one.
+    """
+    if not isinstance(raw, dict):
+        raise ConfigError(f"{where} must be a table of servers")
+    out: dict[str, McpServer] = {}
+    for name, d in raw.items():
+        at = f"{where}.{name}"
+        if not SERVER_NAME_RE.match(name) or name in RESERVED_SERVERS:
+            raise ConfigError(
+                f"invalid server name: {at} (1-32 lowercase letters, digits or '-'; "
+                f"not {', '.join(RESERVED_SERVERS)})"
+            )
+        if not isinstance(d, dict):
+            raise ConfigError(f"{at} must be a table")
+        _only(d, {"command", "args", "url"}, at)
+        if ("command" in d) == ("url" in d):
+            raise ConfigError(f"{at} needs exactly one of `command` (a local process) or `url`")
+        if "url" in d:
+            url = d["url"]
+            if not isinstance(url, str) or not _URL_RE.match(url):
+                raise ConfigError(f"{at}.url must be an http:// or https:// address")
+            out[name] = HttpServer(url)
+            continue
+        command, args = d["command"], d.get("args", [])
+        if not isinstance(command, str) or not _COMMAND_RE.match(command) or command[0] == "-":
+            raise ConfigError(f"{at}.command must be a program name or path, with no spaces")
+        if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+            raise ConfigError(f"{at}.args must be a list of strings")
+        out[name] = StdioServer(command, tuple(args))
+    return out
+
+
+def dump_mcp_servers(role: str, servers: dict[str, McpServer]) -> list[str]:
+    """Return the TOML lines for a role's servers (tables under ``[roles.<role>]``)."""
+    q = json.dumps
+    out: list[str] = []
+    for name, srv in servers.items():
+        out += ["", f"[roles.{role}.mcp_servers.{name}]"]
+        if isinstance(srv, HttpServer):
+            out.append(f"url = {q(srv.url)}")
+        else:
+            out.append(f"command = {q(srv.command)}")
+            if srv.args:
+                out.append("args = [" + ", ".join(q(a) for a in srv.args) + "]")
+    return out
+
+
 def parse_config(d: dict[str, Any]) -> Config:
     """Validate a parsed TOML dict and build a :class:`Config`.
 
@@ -132,14 +204,15 @@ def parse_config(d: dict[str, Any]) -> Config:
         if r not in raw:
             raise ConfigError(f"missing role: roles.{r}")
         b = raw[r]
-        _only(b, {"tool", "model", "effort"}, "roles." + r)
+        _only(b, {"tool", "model", "effort", "mcp_servers"}, "roles." + r)
         if not isinstance(b.get("tool"), str) or not b["tool"]:
             raise ConfigError(f"roles.{r}.tool must be a non-empty string")
         for k in ("model", "effort"):
             v = b.get(k)
             if v is not None and (not isinstance(v, str) or not v):
                 raise ConfigError(f"roles.{r}.{k} must be a non-empty string")
-        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"))
+        servers = parse_mcp_servers(b.get("mcp_servers", {}), f"roles.{r}.mcp_servers")
+        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"), servers)
     for k in POLICY_KEYS:
         if not isinstance(pol.get(k, False), bool):
             raise ConfigError(f"policy.{k} must be true or false")
@@ -211,4 +284,5 @@ def dump_config(c: Config) -> str:
             out.append(f"model = {q(b.model)}")
         if b.effort:
             out.append(f"effort = {q(b.effort)}")
+        out += dump_mcp_servers(r, b.mcp_servers)
     return "\n".join(out) + "\n"

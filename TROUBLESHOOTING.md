@@ -135,6 +135,23 @@ caokit send --repo <project> \
   'Use the existing worker. Ask it to write its full result to the contracted artifact path and return only status, path, and five findings.'
 ```
 
+## A role cannot see my Google Docs, Drive or other claude.ai connector
+
+CAO starts each Claude role with `--strict-mcp-config` and a generated MCP file that holds only the servers
+in the role's profile. Claude then ignores every other source, including connectors synced from your
+claude.ai account. Listing a connector under `allowedTools` does not help: CAO uses that list only to block
+its own tools (`execute_bash`, `fs_*`, `web_fetch`) and skips every `@server` entry.
+
+Give the role a server it can start itself:
+
+```bash
+caokit mcp add engineer docs --url https://mcp.example.com/mcp
+caokit install
+```
+
+See [Giving a role an MCP server](README.md#giving-a-role-an-mcp-server). If the service has no server of
+that kind, do that work in a normal Claude Code session instead of through CAO.
+
 ## Claude Code login or trust prompt appears inside CAO
 
 Authenticate directly first:
