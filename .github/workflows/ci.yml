@@ -14,27 +14,34 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint, types and tests (Python ${{ matrix.python }})
+    name: Lint, types and tests
     runs-on: macos-latest   # the only platform caokit supports
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.11", "3.12", "3.13", "3.14", "3.15"]   # every version requires-python allows
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3   # no moving major tag after v7
         with:
-          python-version: ${{ matrix.python }}
           enable-cache: false   # no runtime dependencies, nothing to cache
-      - name: Python version
-        run: uv run --no-project python -VV
       - name: Lint
         run: uvx ruff check src tests
       - name: Format
         run: uvx ruff format --check src tests
       - name: Types
         run: uvx mypy
-      - name: Unit tests
-        run: uv run --no-project python -B -m unittest discover -s tests -t .
+      # One job, so one macOS runner to wait for: they are scarce. Every version still runs,
+      # and a failure on one does not hide the others.
+      - name: Unit tests on every Python requires-python allows
+        run: |
+          failed=""
+          for v in 3.11 3.12 3.13 3.14 3.15; do
+            echo "::group::Python $v"
+            uv run --no-project --python "$v" python -VV &&
+              uv run --no-project --python "$v" python -B -m unittest discover -s tests -t . ||
+              failed="$failed $v"
+            echo "::endgroup::"
+          done
+          if [ -n "$failed" ]; then
+            echo "::error::Unit tests failed on Python$failed"
+            exit 1
+          fi
         env:
           PYTHONPATH: src
