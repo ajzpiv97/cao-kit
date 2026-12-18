@@ -14,16 +14,17 @@ Evidence comes from CAO's own API (terminal records incl. provider and
 caller_id, inbox messages = callbacks, full terminal transcripts), from Git
 (proof that no application source changed), and from the artifact files.
 
+Run it from a checkout: python3 scripts/validate_e2e.py (exit code 0 on PASS).
 Needs Python 3.11+ (caokit). Otherwise stdlib only.
 
 Environment knobs:
     TIMEOUT_MIN      overall wait for the synthesis (default 60)
     POLL_SEC         poll interval (default 15)
-    AUTO_NUDGE       1 = send ONE documented status nudge to the captain if the
+    AUTO_NUDGE       1 = send ONE documented status nudge to the General if the
                      run stalls (flagged in the report); 0 = never (default 1)
     STALL_MIN        minutes with no progress before the nudge (default 10)
     KEEP_SESSION     1 = leave the CAO session running afterwards (default 0)
-    FORCE_REPLACE    1 = shut down an existing cao-agent-company session first
+    FORCE_REPLACE    1 = shut down an existing cao-e2e session first
     SKIP_AGY_MODELS  1 = skip `agy models` (if it hangs on your machine)
 """
 

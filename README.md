@@ -379,12 +379,19 @@ Last run on the `caokit` path: PASS with 13 checks passing and 1 manual (read th
 122k fresh Claude tokens (input, output and cache writes), plus about 1.0M cache reads. Antigravity
 leaves no token data, so its share is not counted.
 
-The proof harness is `scripts/95-validate-e2e.sh`. It builds a throwaway repo (`taskly` sample app)
-under `validation/`, runs `caokit init --name e2e` and `caokit install --project`, launches TASK-0001
-with `caokit launch`, polls the CAO API, collects evidence and writes `evidence/ACCEPTANCE.md` with a
-PASS/FAIL verdict and `evidence/token-usage.md`. Knobs:
+The proof harness is `scripts/validate_e2e.py`, run from a checkout of this repo:
+
+```bash
+python3 scripts/validate_e2e.py                       # exit code 0 on PASS, 1 otherwise
+TIMEOUT_MIN=30 KEEP_SESSION=1 python3 scripts/validate_e2e.py
+```
+
+It builds a throwaway repo (`taskly` sample app) under `validation/`, runs `caokit init --name e2e` and
+`caokit install --project`, launches TASK-0001 with `caokit launch`, polls the CAO API, collects evidence and
+writes `evidence/ACCEPTANCE.md` with a PASS/FAIL verdict and `evidence/token-usage.md`. Knobs, with their defaults:
 `TIMEOUT_MIN=60 POLL_SEC=15 AUTO_NUDGE=1 STALL_MIN=10 KEEP_SESSION=0 FORCE_REPLACE=0 SKIP_AGY_MODELS=0`.
-It needs Python 3.11+. `validation/` is local run evidence and is not committed.
+It needs Python 3.11+ and the tools in [Install](#install). It runs real Claude and Antigravity sessions, so it
+uses your subscriptions. `validation/` is local run evidence and is not committed.
 
 ## Developing caokit
 
@@ -435,7 +442,7 @@ builds, uploads to PyPI, then creates the `vX.Y.Z` tag and the GitHub release, w
 of `CHANGELOG.md` as the notes (marked pre-release for `dev` and `rc` versions). Nothing is tagged
 if the upload fails; rerun the workflow from the Actions tab to retry.
 
-`scripts/95-validate-e2e.sh` (the harness above) and `scripts/token_usage.py` (Claude token use per
+`scripts/validate_e2e.py` (the harness above) and `scripts/token_usage.py` (Claude token use per
 session) are development tools for this repo, not part of the installed CLI.
 
 ## Parked: Codex
