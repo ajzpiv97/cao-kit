@@ -23,7 +23,7 @@ waits for your approval, then delegates to specialist coding-agent CLIs through
 [CAO](https://github.com/awslabs/cli-agent-orchestrator) (`cli-agent-orchestrator`).
 
 - **One agent to talk to.** The General takes the goal, writes the task file, dispatches an engineer,
-  a scout and an inspector, and reports back. You approve plans and accept results.
+  a scout and an inspector as the task needs, and reports back. You approve plans and accept results.
 - **Review comes from a different vendor.** Claude implements and Antigravity inspects Claude's code,
   re-running the task's validation commands itself. caokit refuses a roster where author and reviewer
   share a provider unless you opt in.
@@ -144,7 +144,7 @@ edit the file, run `caokit install` and relaunch.
 - **Limits come from the role file.** `allowedTools` is enforced natively on Claude and is advisory
   on Antigravity, which `role add` warns about. `"*"` is refused.
 - **Built-in roles cannot be replaced.** A file named `general.md` or `engineer.md` is ignored, and
-  a custom role never stands in for the inspector: source changes are still reviewed by it.
+  a custom role never stands in for the inspector: a review a task includes or requires is still its job.
 - **Names** are lowercase letters and digits. A project's role file wins over a user-level one with
   the same name, and a project can rebind a user-level role with `--override auditor=:sonnet`.
 - A project's `.caokit/roles/` is git-ignored like the rest of `.caokit/` except `contracts/`.
@@ -163,15 +163,21 @@ writes.
 ## Task workflow
 
 1. **Intake.** You state the goal. The General writes `.caokit/tasks/TASK-NNNN-<slug>.md` from the
-   template, then takes one of two paths:
+   template, chooses its roles (below), then takes one of two paths:
    - **Fast path**, for a clear task that needs at most two agents and meets no plan-path trigger:
      the General records `APPROVED` under the pre-authorised rule and dispatches without stopping.
      You review the output afterwards.
    - **Plan path**, for anything else: `State: PROPOSED`, a Team plan with a per-agent cost
      estimate, draft acceptance checks marked "human must confirm", then the General **stops** for
-     your approval. Triggers are auth or secrets, data deletion or migration, new dependencies,
-     anything external, ambiguity, or more than two agents. In Claude Code's plan mode approval is
-     always forced.
+     your approval. Triggers are auth, access rules, secrets or CI, data deletion or migration, new
+     dependencies, anything external, ambiguity, skipping a default role, or more than two agents. In
+     Claude Code's plan mode approval is always forced.
+
+   The task file lists every role as included or skipped, with why. By default, documentation needs
+   the engineer only, code adds the inspector, access rules also add an adversary if you have one,
+   and research is the scout plus the inspector. Approving the plan approves the roles. A change to
+   authentication, access rules, secrets, data deletion or CI is always reviewed by the inspector
+   unless you explicitly waive it, and the waiver goes in `DECISIONS.md`.
 2. **Approval.** Only your explicit approval moves a plan-path task to `APPROVED`, logged in
    `DECISIONS.md`. You own the acceptance checks and the allowed-path review.
 3. **Clarification.** Workers ask the General with `send_message`; the General answers from the task
@@ -181,8 +187,11 @@ writes.
    **Commands run** section with real output. The inspector re-runs the commands itself.
 5. **Acceptance procedure.** The General diffs every reported command against the allowlist and flags
    extras as a **contract breach**. It never accepts silently.
-6. **Accept.** Only your "accept" moves a task to `ACCEPTED`. There is nothing to tidy
-   up: the next `caokit tasks` archives the finished task file.
+6. **Accept.** Only you move a task to `ACCEPTED`: say "accept", or merge the work and tell the
+   General you merged. In [worktree mode](#worktrees-one-per-task), `caokit tasks` also sees the merge
+   itself. Checks that had not passed are recorded as waived, and a task with a serious finding or a
+   required review still open is never accepted without asking you. There is nothing
+   to tidy up: the next `caokit tasks` archives the finished task file.
 
 Task files are the audit trail. Contracts live in `.caokit/contracts/` and are tracked by git; the
 rest of `.caokit/` is git-ignored.
@@ -228,7 +237,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 
 | Command | Purpose |
 |---|---|
-| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones). Also archives finished task files |
+| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones). Also accepts merged tasks and archives finished task files |
 | `caokit tasks archive [REPO] [--delete]` | Move `ACCEPTED`, `CANCELLED` and `FAILED` tasks to `.caokit/tasks/archive/`; `--delete` removes them instead |
 | `caokit tasks policy [REPO] [--keep-archived-days N] [--worktrees on\|off]` | Set how long a project keeps archived tasks, and whether each task gets its own worktree |
 | `caokit tasks prune [REPO] [--days N] [--yes]` | Delete archived tasks older than the policy |
@@ -338,7 +347,12 @@ With it on, the General dispatches each source-changing engineer through CAO's `
 - The General keeps the engineer's terminal until the task is accepted or cancelled, and sends rework to the same
   terminal, so one task is one worktree.
 - The inspector reviews and re-runs the validation commands inside that checkout (`cd <worktree> && ...`).
-- **You merge**: `git merge cao/<id>`, then `git branch -d cao/<id>`. caokit never merges or deletes branches.
+- **You merge**: `git merge cao/<id>`, then `git branch -d cao/<id>`. The next `caokit tasks` accepts
+  the task, or tell the General you merged. caokit never merges or deletes branches.
+- **What `caokit tasks` accepts:** a `REVIEW_READY` task whose recorded commit was reviewed clean (or whose plan
+  skipped review) and is either in your default branch or was the head of a merged pull request from its `cao/<id>`
+  branch. Squash and rebase merges are only seen through the pull request, which needs `gh` signed in and an
+  `origin` on GitHub. Any other merged task is reported and left for the General.
 - A new worktree starts from the last commit, so uncommitted changes in your main checkout are not in it.
 - `.caokit/` is git-ignored, so agents read and write it at the project root, not in the checkout.
 - **Git-ignored files are not in the checkout** (`node_modules`, `.venv`, `.env`, build caches), and CAO deletes them
