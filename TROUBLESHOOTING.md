@@ -73,7 +73,7 @@ Don't type into the General while it is mid-turn. Worker reports queue and are d
 idle. Use `caokit send "<msg>" --repo <project>` for check-ins. A bare word such as "confirm" is not
 treated as approval: the General asks what you meant.
 
-## `95-validate-e2e.sh` says "A 'cao-e2e' session is already running"
+## `validate_e2e.py` says "A 'cao-e2e' session is already running"
 
 The harness refuses to start next to a live session of the same name. Stop it with
 `caokit stop <harness repo>`, or rerun with `FORCE_REPLACE=1` (this shuts that session down). Use

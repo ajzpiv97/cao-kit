@@ -39,6 +39,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - Worktree mode with two parallel engineers, an engineer's mid-task question to the General, rework on the same terminal (second commit on the same branch), acceptance, a real merge with a conflict, `stop` and `tasks archive`.
 
 ### Removed
+- `scripts/95-validate-e2e.sh`, a one-line wrapper from the numbered-script days. Run `python3 scripts/validate_e2e.py` directly; the README and TROUBLESHOOTING say so.
 - `VERSION` (stale and unread) and `QUICKSTART.md` (a pointer to the README).
 
 ## v0.2.2 (2026-11-09)
