@@ -70,6 +70,12 @@ def check_roster(cfg: Config) -> Result:
                     "stops it from writing or running anything it can reach"
                 )
     for role, a in adapters.items():
+        if cfg.roles[role].tools and a.status != "parked":
+            res.warnings.append(
+                f"roles.{role} is given {', '.join(cfg.roles[role].tools)}: it can read the web, "
+                "where a page may try to give it instructions, and what it looks up leaves your "
+                "machine"
+            )
         if cfg.roles[role].mcp_servers and a.status != "parked":
             _check_servers(role, cfg.roles[role].mcp_servers, a, res)
     if "engineer" in adapters and "inspector" in adapters:

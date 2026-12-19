@@ -106,7 +106,7 @@ application-source changes.
 
 | Role | Default tool | Job | Tool limits |
 |---|---|---|---|
-| `general` | Claude Code, `permissionMode: auto` | Single entry point: task intake, dispatch, acceptance procedure, synthesis | Native: no Bash, Agent/Task, Monitor, web. Read, list and write plus `cao-mcp-server` |
+| `general` | Claude Code, `permissionMode: auto` | Single entry point: task intake, dispatch, acceptance procedure, synthesis | Native: no Bash, Agent/Task, Monitor, or web ([can be added](#giving-a-role-web-access)). Read, list and write plus `cao-mcp-server` |
 | `engineer` | Claude Code | Implements; runs **only** the task's authorised validation commands | Web blocked. `execute_bash` also unlocks Claude's Agent/Task tools, so "no subagents" is instruction-only |
 | `scout` | Antigravity (`gemini-3.8-flash-medium`) | Research; does not build | Advisory only |
 | `inspector` | Antigravity (`gemini-4-argon-high`) | Independent review; re-runs the authorised commands | Advisory only |
@@ -138,7 +138,7 @@ edit the file, run `caokit install` and relaunch.
 
 - **A custom role is a role file plus a binding.** The file has the same format as the built-in ones:
   CAO frontmatter (`description`, `role`, `allowedTools`, `mcpServers`) and the instructions. The
-  binding is a `[roles.<name>]` table with `tool` and optional `model` and `effort`.
+  binding is a `[roles.<name>]` table with `tool` and optional `model`, `effort` and [`tools`](#giving-a-role-web-access).
 - **The General picks it by its description.** `ROSTER.md` lists each custom role with its
   `description`, so write that line as "when to use this role".
 - **Limits come from the role file.** `allowedTools` is enforced natively on Claude and is advisory
@@ -159,6 +159,23 @@ reproduced a symlink escape that the engineer's tests and the inspector had both
 Keep `fs_write` in the General's profile. CAO's validator warns that it is "not recognised", but
 that is a gap in its own vocabulary check, and removing it would block the General's `.caokit/`
 writes.
+
+### Giving a role web access
+
+Only the scout can use the web by default. To let another role search and read pages, list `web_fetch`
+under that role, in the user-level `caokit.toml` or a project's, then run `caokit install` again
+(with `--project REPO` for a project) and start a new session:
+
+```toml
+[roles.general]
+tools = ["web_fetch"]
+```
+
+- For Claude, `web_fetch` unblocks both WebSearch and WebFetch.
+- It is the only tool this setting accepts. Shell or write access would undo the limits a role is built on.
+- A project's list replaces the user-level one, so `tools = []` takes web access away in that project.
+- `caokit install` warns about it, and `ROSTER.md` gains an `Extra tools` column. A web page may try to give
+  the role instructions, and its searches leave your machine. Larger research still belongs to the scout.
 
 ### Giving a role an MCP server
 
@@ -298,7 +315,7 @@ caokit launch ~/proj-a                                     # session cao-proja
 ```
 
 - Two layers: the user-level `caokit.toml`, then the project's `.caokit/caokit.toml` (git-ignored) with a
-  `[project] name`, optional `[policy]`, `[tasks]`, and per-role `tool`/`model`/`effort` overrides.
+  `[project] name`, optional `[policy]`, `[tasks]`, and per-role `tool`/`model`/`effort`/`tools` overrides.
 - Override forms: `role=tool`, `role=tool:model`, `role=:model` (keep the tool), each with an optional
   `@effort`, and `role=@effort` (keep the tool and model). Changing a role's tool drops the
   user-level model and effort unless you give them again (they mean nothing to another tool).

@@ -21,6 +21,9 @@ from .servers import (
 )
 
 SCHEMA = 1
+# CAO tool names a role may be given on top of its role file. Only web access: shell or write
+# access would undo the limits each role is built on.
+GRANTABLE_TOOLS = ("web_fetch",)
 POLICY_KEYS = ("allow_soft_engineer", "allow_soft_general", "allow_single_provider")
 CAO_VERSION = "2.5.4"  # the only CAO version this kit is validated against
 
@@ -40,12 +43,14 @@ class Binding:
             setting. Whether the tool accepts it is a roster rule.
         mcp_servers: Extra MCP servers the role may use, by name, on top of
             ``cao-mcp-server``. CAO cannot limit which of a server's tools the role calls.
+        tools: CAO tools the role may use beyond its role file, from :data:`GRANTABLE_TOOLS`.
     """
 
     tool: str
     model: str | None = None  # None = use the tool's own default model
     effort: str | None = None  # None = the tool's own setting (e.g. ~/.claude effortLevel)
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
+    tools: tuple[str, ...] = ()
 
 
 @dataclass
@@ -108,6 +113,29 @@ def _parse_project_name(raw: Any) -> str | None:
         return validate_project_name(name)
     except ValueError as e:
         raise ConfigError(str(e)) from e
+
+
+def parse_tools(raw: Any, where: str) -> tuple[str, ...]:
+    """Validate a role's ``tools`` list.
+
+    Args:
+        raw: The parsed value.
+        where: Config path used in error messages, e.g. ``roles.general.tools``.
+
+    Returns:
+        The tools in the order written, without repeats.
+
+    Raises:
+        ConfigError: Not a list, or a tool that is not in :data:`GRANTABLE_TOOLS`.
+    """
+    if not isinstance(raw, list):
+        raise ConfigError(f"{where} must be a list")
+    for t in raw:
+        if t not in GRANTABLE_TOOLS:
+            raise ConfigError(
+                f"{where}: {t!r} cannot be added to a role (allowed: {', '.join(GRANTABLE_TOOLS)})"
+            )
+    return tuple(dict.fromkeys(raw))
 
 
 def parse_mcp_servers(raw: Any, where: str) -> dict[str, McpServer]:
@@ -204,7 +232,7 @@ def parse_config(d: dict[str, Any]) -> Config:
         if r not in raw:
             raise ConfigError(f"missing role: roles.{r}")
         b = raw[r]
-        _only(b, {"tool", "model", "effort", "mcp_servers"}, "roles." + r)
+        _only(b, {"tool", "model", "effort", "tools", "mcp_servers"}, "roles." + r)
         if not isinstance(b.get("tool"), str) or not b["tool"]:
             raise ConfigError(f"roles.{r}.tool must be a non-empty string")
         for k in ("model", "effort"):
@@ -212,7 +240,8 @@ def parse_config(d: dict[str, Any]) -> Config:
             if v is not None and (not isinstance(v, str) or not v):
                 raise ConfigError(f"roles.{r}.{k} must be a non-empty string")
         servers = parse_mcp_servers(b.get("mcp_servers", {}), f"roles.{r}.mcp_servers")
-        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"), servers)
+        tools = parse_tools(b.get("tools", []), f"roles.{r}.tools")
+        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"), servers, tools)
     for k in POLICY_KEYS:
         if not isinstance(pol.get(k, False), bool):
             raise ConfigError(f"policy.{k} must be true or false")
@@ -284,5 +313,7 @@ def dump_config(c: Config) -> str:
             out.append(f"model = {q(b.model)}")
         if b.effort:
             out.append(f"effort = {q(b.effort)}")
+        if b.tools:
+            out.append(f"tools = {q(b.tools)}")
         out += dump_mcp_servers(r, b.mcp_servers)
     return "\n".join(out) + "\n"

@@ -16,6 +16,8 @@ Example project file::
     [roles.engineer]
     model = "sonnet"            # tool omitted: keep the user-level tool
     effort = "high"             # Claude reasoning effort for this role
+    [roles.general]
+    tools = ["web_fetch"]       # web access for a role that has none
     [roles.general.mcp_servers.docs]    # an extra MCP server for one role
     command = "npx"
     args = ["-y", "some-docs-server"]
@@ -47,6 +49,7 @@ from .config import (
     _only,
     dump_mcp_servers,
     parse_mcp_servers,
+    parse_tools,
 )
 from .render import validate_project_name
 from .roster import check_roster
@@ -86,8 +89,10 @@ class Overrides:
     Attributes:
         name: Project slug used to namespace profile names.
         roles: For each overridden role, only the keys given: ``tool``, ``model``
-            and/or ``effort``. A role that only adds servers has an empty entry.
+            and/or ``effort``.
         mcp_servers: Extra MCP servers the project gives each role, by role then name.
+        tools: Extra CAO tools the project sets for a role; they replace the user-level
+            ones, so an empty tuple takes those away.
         policy: Policy switches the project sets explicitly.
         keep_archived_days: Days an archived task file is kept before ``tasks prune``
             deletes it; None keeps archived tasks forever.
@@ -97,6 +102,7 @@ class Overrides:
     name: str
     roles: dict[str, dict[str, str]] = field(default_factory=dict)
     mcp_servers: dict[str, dict[str, McpServer]] = field(default_factory=dict)
+    tools: dict[str, tuple[str, ...]] = field(default_factory=dict)
     policy: dict[str, bool] = field(default_factory=dict)
     keep_archived_days: int | None = None
     worktrees: bool = False
@@ -133,21 +139,25 @@ def parse_overrides(d: dict[str, Any]) -> Overrides:
             raise ConfigError(f"policy.{k} must be true or false")
     roles: dict[str, dict[str, str]] = {}
     servers: dict[str, dict[str, McpServer]] = {}
+    tools: dict[str, tuple[str, ...]] = {}
     for role, o in d.get("roles", {}).items():
         if role not in ROLES and not ROLE_ID_RE.match(role):
             raise ConfigError(
                 f"invalid role name: roles.{role} (a custom role uses lowercase letters and "
                 f"digits only; built-in: {', '.join(ROLES)})"
             )
-        _only(o, {"tool", "model", "effort", "mcp_servers"}, f"roles.{role}")
-        keys = {k: v for k, v in o.items() if k != "mcp_servers"}
+        _only(o, {"tool", "model", "effort", "tools", "mcp_servers"}, f"roles.{role}")
+        keys = {k: v for k, v in o.items() if k not in ("tools", "mcp_servers")}
         for k, v in keys.items():
             if not isinstance(v, str) or not v:
                 raise ConfigError(f"roles.{role}.{k} must be a non-empty string")
         found = parse_mcp_servers(o.get("mcp_servers", {}), f"roles.{role}.mcp_servers")
         if found:
             servers[role] = found
-        if keys or not found:  # a role that only adds servers has no entry of its own
+        if "tools" in o:
+            tools[role] = parse_tools(o["tools"], f"roles.{role}.tools")
+        # A role that only adds servers or tools has no entry of its own.
+        if keys or not (found or role in tools):
             roles[role] = keys
     tasks = d.get("tasks", {})
     _only(tasks, {"keep_archived_days", "worktrees"}, "tasks")
@@ -160,6 +170,7 @@ def parse_overrides(d: dict[str, Any]) -> Overrides:
         name=name,
         roles=roles,
         mcp_servers=servers,
+        tools=tools,
         policy=dict(pol),
         keep_archived_days=days,
         worktrees=tasks.get("worktrees", False),
@@ -214,10 +225,14 @@ def dump_overrides(ov: Overrides) -> str:
     out = [f"schema = {SCHEMA}", "", "[project]", f"name = {q(ov.name)}"]
     if ov.policy:
         out += ["", "[policy]"] + [f"{k} = {str(v).lower()}" for k, v in ov.policy.items()]
-    for role in ordered_roles({*ov.roles, *ov.mcp_servers}):  # fixed order: stable across runs
+    for role in ordered_roles(
+        {*ov.roles, *ov.mcp_servers, *ov.tools}
+    ):  # fixed order: stable across runs
         out += ["", f"[roles.{role}]"] + [
             f"{k} = {q(v)}" for k, v in ov.roles.get(role, {}).items()
         ]
+        if role in ov.tools:
+            out.append(f"tools = {q(ov.tools[role])}")
         out += dump_mcp_servers(role, ov.mcp_servers.get(role, {}))
     tasks = []
     if ov.keep_archived_days is not None:
@@ -238,6 +253,7 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
     A custom role may exist only in the project; it then needs a ``tool``.
     Servers are merged by name: the project's replace a user-level one of the same name and
     the rest are kept, whatever the tool (a server is not tied to one tool as a model is).
+    A given ``tools`` list replaces the user-level one; CAO names them the same for every tool.
 
     Args:
         base: The user-level configuration.
@@ -252,7 +268,7 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
         ConfigError: A role the user-level config does not bind is given without a tool.
     """
     roles = {r: replace(b, mcp_servers=dict(b.mcp_servers)) for r, b in base.roles.items()}
-    for role in (*ov.roles, *(r for r in ov.mcp_servers if r not in ov.roles)):
+    for role in dict.fromkeys((*ov.roles, *ov.mcp_servers, *ov.tools)):
         o, added = ov.roles.get(role, {}), ov.mcp_servers.get(role, {})
         b = base.roles.get(role)
         if b is None:
@@ -260,7 +276,9 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
                 raise ConfigError(
                     f"roles.{role}: no tool; the user-level config does not bind this role"
                 )
-            roles[role] = Binding(o["tool"], o.get("model"), o.get("effort"), dict(added))
+            roles[role] = Binding(
+                o["tool"], o.get("model"), o.get("effort"), dict(added), ov.tools.get(role, ())
+            )
             continue
         tool = o.get("tool", b.tool)
         keep = tool == b.tool
@@ -269,6 +287,7 @@ def apply_overrides(base: Config, ov: Overrides, repo: Path | None = None) -> Co
             o.get("model", b.model if keep else None),
             o.get("effort", b.effort if keep else None),
             {**b.mcp_servers, **added},
+            ov.tools.get(role, b.tools),
         )
     return Config(
         roles={r: roles[r] for r in ordered_roles(roles)},

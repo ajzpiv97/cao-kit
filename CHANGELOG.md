@@ -5,6 +5,7 @@
 Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool install --prerelease allow caokit`.
 
 ### Added
+- `tools = ["web_fetch"]` under `[roles.<role>]` gives a role web search and page reading, in the user-level config or a project's (#18). Nothing else can be added this way. A project's list replaces the user-level one. `caokit install` warns about it and `ROSTER.md` shows it in a new `Extra tools` column. Run `caokit install` again afterwards.
 - `caokit mcp list|add|remove` gives a role extra MCP servers, which fixes a role that could not reach tools such as Google Docs (#18). A server is a local command or an http(s) URL under `[roles.<role>.mcp_servers.<name>]`, in the user-level config or a project's. It is written into the role's profile (`mcpServers` and an `@name` entry in `allowedTools`), and `ROSTER.md` shows it in a new `MCP servers` column. CAO starts Claude with `--strict-mcp-config`, so claude.ai connectors cannot be reached this way and a role needs a server its profile declares. Every server warns that its tools cannot be limited, with more warnings for the General and for soft tools. A project change is logged in `DECISIONS.md`. `env` and headers are not supported, so no secret lands in a profile. Run `caokit install` again afterwards.
 - Published on PyPI as `caokit`. `.github/workflows/release.yml` builds the package and uploads it through PyPI trusted publishing.
 - CI (`.github/workflows/ci.yml`): ruff, mypy and the unit tests on macOS with Python 3.11 and 3.13.
@@ -28,6 +29,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - A role name that is not built in is no longer a config error by itself; it is a custom role and is rejected by the roster rules if it has no role file.
 
 ### Fixed
+- `caokit role remove --project` also removes the role's MCP servers from the project file. Left behind, they made the file invalid.
 - `ROSTER.md` shows a role's reasoning effort in the Model cell (`sonnet@high`), so the General sees the same binding as `caokit role list` and the profiles (#4).
 - `caokit install --project` rewrites `ROSTER.md` after a successful install, so a hand edit of `.caokit/caokit.toml` no longer leaves the roster out of date (#4).
 - `caokit launch --headless` exits 1 and says how to answer when the General opens on a menu and the launch prompt is not delivered (`cao` reports this with exit code 0).

@@ -70,6 +70,7 @@ def render_all(cfg: Config) -> dict[str, str]:
             cfg.role_dirs,
             b.effort,
             b.mcp_servers,
+            b.tools,
         )
     return out
 
