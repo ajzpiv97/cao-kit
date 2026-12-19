@@ -206,6 +206,9 @@ def remove_role(role: str, config_path: Path | None = None, repo: Path | None = 
         if role not in ov.roles:
             raise RoleError(f"{role} is not bound in {Path(repo) / PROJECT_FILE}")
         del ov.roles[role]
+        # Left behind, these would be settings for a role with no tool, which is an error.
+        ov.mcp_servers.pop(role, None)
+        ov.tools.pop(role, None)
         path = Path(repo) / PROJECT_FILE
         path.write_text(dump_overrides(ov), encoding="utf-8")
         # A problem in the remaining overrides is reported by the next command that loads them.

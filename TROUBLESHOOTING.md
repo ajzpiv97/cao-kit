@@ -135,6 +135,12 @@ caokit send --repo <project> \
   'Use the existing worker. Ask it to write its full result to the contracted artifact path and return only status, path, and five findings.'
 ```
 
+## A role says WebSearch or WebFetch is blocked
+
+Only the scout has web access by default. Add `tools = ["web_fetch"]` under that role in `caokit.toml`, run
+`caokit install` again and start a new session. An edit to the installed profile itself is lost at the next
+install. See [Giving a role web access](README.md#giving-a-role-web-access).
+
 ## A role cannot see my Google Docs, Drive or other claude.ai connector
 
 CAO starts each Claude role with `--strict-mcp-config` and a generated MCP file that holds only the servers

@@ -160,7 +160,7 @@ def _block_end(lines: list[str], key: str) -> int | None:
     if start is None:
         return None
     if lines[start].split(":", 1)[1].strip():
-        raise ValueError(f"write `{key}:` as an indented block so servers can be added to it")
+        raise ValueError(f"write `{key}:` as an indented block so caokit can add to it")
     end = start + 1
     while end < len(lines) and (not lines[end].strip() or lines[end][0] in " \t-"):
         end += 1
@@ -205,6 +205,20 @@ def _add_servers(fm: list[str], servers: Mapping[str, McpServer]) -> list[str]:
     return out
 
 
+def _add_tools(fm: list[str], tools: Sequence[str]) -> list[str]:
+    """Return frontmatter with ``tools`` added to ``allowedTools``, skipping any already there.
+
+    Raises:
+        ValueError: There is no ``allowedTools`` block. Adding one would replace CAO's role
+            defaults with these tools alone.
+    """
+    end = _block_end(fm, "allowedTools")
+    if end is None:
+        raise ValueError("the role file has no `allowedTools:`; list the tools there instead")
+    have = {line.strip().removeprefix("-").strip().strip("\"'") for line in fm[:end]}
+    return [*fm[:end], *(f'  - "{t}"' for t in tools if t not in have), *fm[end:]]
+
+
 def render_profile(
     role: str,
     adapter: Adapter,
@@ -213,6 +227,7 @@ def render_profile(
     role_dirs: Sequence[Path] = (),
     effort: str | None = None,
     mcp_servers: Mapping[str, McpServer] | None = None,
+    tools: Sequence[str] = (),
 ) -> str:
     """Combine a role body with a tool adapter into a complete CAO profile.
 
@@ -229,18 +244,22 @@ def render_profile(
             Claude, ``claudeConfig: {"effort": ...}``); None omits it.
         mcp_servers: Extra MCP servers for this role, added to the role file's own. They are
             written in name order so the output is deterministic.
+        tools: Extra CAO tools to allow, added to the role file's own.
 
     Returns:
         The profile text (frontmatter + body + optional "Tool notes" section).
 
     Raises:
         ValueError: If the role file is missing or has no frontmatter, the tool has no
-            effort setting, or the servers cannot be added to the role file's frontmatter.
+            effort setting, or the servers or tools cannot be added to the role file's
+            frontmatter.
     """
     parts = _split(load_role(role, role_dirs))
     if parts is None:
         raise ValueError(f"role {role} has no frontmatter")
     fm_lines, body = parts
+    if tools:
+        fm_lines = _add_tools(fm_lines, tools)
     if mcp_servers:
         fm_lines = _add_servers(fm_lines, mcp_servers)
     if effort and not adapter.effort_key:
