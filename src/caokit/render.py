@@ -2,11 +2,12 @@
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from importlib import resources
 from pathlib import Path
 
 from .adapters import ROLES, Adapter
+from .servers import HttpServer, McpServer
 
 # Mirrors CAO 2.5.4 install_service._PROFILE_NAME_RE; dots are NOT allowed.
 PROFILE_NAME_RE = r"^[A-Za-z0-9_-]{1,64}$"
@@ -149,6 +150,61 @@ def check_role_text(text: str) -> tuple[list[str], list[str]]:
     return errors, warnings
 
 
+def _block_end(lines: list[str], key: str) -> int | None:
+    """Return the index just past the block-style ``key:`` entry in frontmatter, or None.
+
+    Raises:
+        ValueError: ``key`` is written inline (``key: [..]``), which cannot be extended.
+    """
+    start = next((i for i, line in enumerate(lines) if line.startswith(key + ":")), None)
+    if start is None:
+        return None
+    if lines[start].split(":", 1)[1].strip():
+        raise ValueError(f"write `{key}:` as an indented block so servers can be added to it")
+    end = start + 1
+    while end < len(lines) and (not lines[end].strip() or lines[end][0] in " \t-"):
+        end += 1
+    while end > start + 1 and not lines[end - 1].strip():
+        end -= 1
+    return end
+
+
+def _server_lines(name: str, srv: McpServer) -> list[str]:
+    """Render one ``mcpServers`` entry; JSON strings are valid YAML double-quoted scalars."""
+    q = json.dumps
+    if isinstance(srv, HttpServer):
+        return [f"  {name}:", "    type: http", f"    url: {q(srv.url)}"]
+    args = "[" + ", ".join(q(a) for a in srv.args) + "]"
+    return [f"  {name}:", "    type: stdio", f"    command: {q(srv.command)}", f"    args: {args}"]
+
+
+def _add_servers(fm: list[str], servers: Mapping[str, McpServer]) -> list[str]:
+    """Return frontmatter with ``servers`` added to ``mcpServers`` and ``allowedTools``.
+
+    ``allowedTools`` gets an ``@name`` entry per server so the profile states what the role
+    may reach. A role file with no ``allowedTools`` keeps CAO's role defaults, which CAO
+    extends with every declared server, so nothing is added there.
+
+    Raises:
+        ValueError: A block is written inline, or the role file already declares a server
+            with the same name.
+    """
+    out = list(fm)
+    names = sorted(servers)
+    end = _block_end(out, "mcpServers")
+    if end is None:
+        out += ["mcpServers:"]
+        end = len(out)
+    declared = {line.strip().rstrip(":") for line in out if line.startswith("  ") and ":" in line}
+    if clash := [n for n in names if n in declared]:
+        raise ValueError(f"the role file already declares a server named {', '.join(clash)}")
+    out[end:end] = [line for n in names for line in _server_lines(n, servers[n])]
+    allowed = _block_end(out, "allowedTools")
+    if allowed is not None:
+        out[allowed:allowed] = [f'  - "@{n}"' for n in names]
+    return out
+
+
 def render_profile(
     role: str,
     adapter: Adapter,
@@ -156,6 +212,7 @@ def render_profile(
     project: str | None = None,
     role_dirs: Sequence[Path] = (),
     effort: str | None = None,
+    mcp_servers: Mapping[str, McpServer] | None = None,
 ) -> str:
     """Combine a role body with a tool adapter into a complete CAO profile.
 
@@ -170,18 +227,22 @@ def render_profile(
         role_dirs: Folders searched for a custom role's file.
         effort: Reasoning-effort level, written under the adapter's ``effort_key`` (for
             Claude, ``claudeConfig: {"effort": ...}``); None omits it.
+        mcp_servers: Extra MCP servers for this role, added to the role file's own. They are
+            written in name order so the output is deterministic.
 
     Returns:
         The profile text (frontmatter + body + optional "Tool notes" section).
 
     Raises:
-        ValueError: If the role file is missing or has no frontmatter, or the tool has no
-            effort setting.
+        ValueError: If the role file is missing or has no frontmatter, the tool has no
+            effort setting, or the servers cannot be added to the role file's frontmatter.
     """
     parts = _split(load_role(role, role_dirs))
     if parts is None:
         raise ValueError(f"role {role} has no frontmatter")
     fm_lines, body = parts
+    if mcp_servers:
+        fm_lines = _add_servers(fm_lines, mcp_servers)
     if effort and not adapter.effort_key:
         raise ValueError(f"tool {adapter.id!r} has no effort setting")
     out: list[str] = ["---", "name: " + profile_name(role, adapter.id, project)]

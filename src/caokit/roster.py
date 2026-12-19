@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from .adapters import ROLES, Adapter, AdapterError, effort_error, load_adapter, vendor_of
 from .config import Config
 from .render import check_role_text, load_role
+from .servers import McpServer
 
 
 @dataclass
@@ -68,6 +69,9 @@ def check_roster(cfg: Config) -> Result:
                     f"{role} uses {b.tool!r}: its tool limits are advisory only, nothing "
                     "stops it from writing or running anything it can reach"
                 )
+    for role, a in adapters.items():
+        if cfg.roles[role].mcp_servers and a.status != "parked":
+            _check_servers(role, cfg.roles[role].mcp_servers, a, res)
     if "engineer" in adapters and "inspector" in adapters:
         _check_cross_provider(cfg, adapters, res)
     if len({b.tool for b in cfg.roles.values()}) == 1:
@@ -75,6 +79,25 @@ def check_roster(cfg: Config) -> Result:
             "single provider in use: independent cross-provider review is not possible"
         )
     return res
+
+
+def _check_servers(role: str, servers: dict[str, McpServer], adapter: Adapter, res: Result) -> None:
+    """Warn that extra MCP servers widen a role's reach; more so for the General or a soft tool."""
+    names = ", ".join(servers)
+    res.warnings.append(
+        f"roles.{role} can use MCP server(s) {names}: CAO cannot limit which of their tools it "
+        "calls, so everything they expose is available to it"
+    )
+    if role == "general":
+        res.warnings.append(
+            "the General is meant to coordinate, not to edit or send anything itself; a server "
+            "that can write gives it that power. Prefer giving it to the role doing the work"
+        )
+    if adapter.enforcement == "soft":
+        res.warnings.append(
+            f"roles.{role} uses {adapter.id!r}, which registers MCP servers in its own "
+            "machine-wide config, so they stay for every session until removed"
+        )
 
 
 def _check_custom_role(cfg: Config, role: str, adapter: Adapter, res: Result) -> None:

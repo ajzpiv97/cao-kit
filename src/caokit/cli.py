@@ -13,7 +13,7 @@ from pathlib import Path
 from . import __version__, schedule, worktrees
 from .adapters import ROLES, AdapterError, adapter_ids, default_runner, load_adapter
 from .company import CompanyError, create_company, parse_binding, write_company
-from .config import Binding, ConfigError, default_path, load_config
+from .config import Binding, ConfigError, default_path, load_config, parse_mcp_servers
 from .doctor import format_report, run_doctor
 from .init_project import InitError, init_project, write_roster
 from .install import (
@@ -33,6 +33,7 @@ from .launch import (
     session_id,
     session_name,
 )
+from .mcp_servers import McpError, add_server, describe, list_servers, remove_server
 from .merges import accept_merged
 from .project import (
     check_effective,
@@ -679,6 +680,54 @@ def cmd_role(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_mcp(a: argparse.Namespace) -> int:
+    """Run ``caokit mcp list|add|remove``: give a role extra MCP servers.
+
+    Args:
+        a: Parsed arguments (``action``, ``role``, ``name``, ``url``, ``command``,
+            ``project``, ``config``).
+
+    Returns:
+        0 on success, 1 if the config or roster is invalid, 2 on a usage error.
+    """
+    repo = Path(a.project).resolve() if a.project else None
+    scope = f" --project {repo}" if repo else ""
+    try:
+        if a.action == "list":
+            base = load_config(a.config)
+            found = list_servers(effective_config(repo, base) if repo else base)
+            for role, name, srv in found:
+                print(f"{role:<10} {name:<20} {describe(srv)}")
+            if not found:
+                print("No extra MCP servers. Add one with `caokit mcp add ROLE NAME --url URL`.")
+            return 0
+        if not (a.role and a.name):
+            print(f"error: `caokit mcp {a.action}` needs a role and a server name", file=sys.stderr)
+            return 2
+        if a.action == "remove":
+            path = remove_server(a.role, a.name, a.config, repo)
+            print(f"Removed {a.name} from {a.role} in {path}")
+            print(f"Next: caokit install{scope}")
+            return 0
+        if bool(a.url) == bool(a.command):
+            print(
+                "error: give the server as `--url URL` or as `-- COMMAND [ARG...]`, not both",
+                file=sys.stderr,
+            )
+            return 2
+        raw = {"url": a.url} if a.url else {"command": a.command[0], "args": a.command[1:]}
+        server = parse_mcp_servers({a.name: raw}, "mcp_servers")[a.name]
+        res = add_server(a.role, a.name, server, a.config, repo)
+    except (ConfigError, McpError) as e:
+        print("error: " + str(e).replace("\n", "\n       "), file=sys.stderr)
+        return 1
+    for w in res.warnings:
+        print("WARNING: " + w)
+    print(f"{a.role} can now use {a.name} ({describe(server)}); written to {res.config_file}")
+    print(f"Next: caokit install{scope}")
+    return 0
+
+
 def cmd_worktrees(a: argparse.Namespace) -> int:
     """Run ``caokit worktrees [repo]``: show the branches and checkouts CAO made for tasks.
 
@@ -879,6 +928,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     ro.add_argument("--project", metavar="REPO", help="act on this project, not the user level")
     ro.add_argument("--from", dest="source", metavar="FILE", help="add: copy this role file")
     ro.set_defaults(fn=cmd_role)
+    mc = sub.add_parser("mcp", help="list, add or remove the extra MCP servers a role may use")
+    mc.add_argument("action", choices=["list", "add", "remove"])
+    mc.add_argument("role", nargs="?", help="role the server is for, e.g. engineer")
+    mc.add_argument("name", nargs="?", help="server name: lowercase letters, digits and -")
+    mc.add_argument("command", nargs="*", help="add: after `--`, a local server's command and args")
+    mc.add_argument("--url", help="add: an http(s) server's address, instead of a command")
+    mc.add_argument("--project", metavar="REPO", help="act on this project, not the user level")
+    mc.set_defaults(fn=cmd_mcp)
     tk = sub.add_parser("tasks", help="list open tasks and blockers, or archive finished ones")
     tk.add_argument(
         "action",

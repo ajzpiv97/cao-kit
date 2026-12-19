@@ -45,14 +45,18 @@ def render_roster_md(cfg: Config, suggestion: Suggestion | None) -> str:
     Returns:
         The Markdown text, ending in a newline.
     """
+    with_servers = any(b.mcp_servers for b in cfg.roles.values())
     rows = []
     for role, b in cfg.roles.items():
         a = load_adapter(b.tool)
         model = (b.model or "(tool default)") + (f"@{b.effort}" if b.effort else "")
-        rows.append(
+        row = (
             f"| {role} | `{profile_name(role, b.tool, cfg.project)}` | {b.tool} | {model} "
             f"| {a.enforcement} |"
         )
+        if with_servers:
+            row += " " + (", ".join(f"`{n}`" for n in b.mcp_servers) or "none") + " |"
+        rows.append(row)
     lines = [
         "# Roster",
         "",
@@ -65,12 +69,22 @@ def render_roster_md(cfg: Config, suggestion: Suggestion | None) -> str:
         "Dispatch **only** to the profiles listed here, using the name verbatim. "
         "Never guess a profile name.",
         "",
-        "| Role | CAO profile | Tool | Model | Enforcement |",
-        "|---|---|---|---|---|",
+        "| Role | CAO profile | Tool | Model | Enforcement |"
+        + (" MCP servers |" if with_servers else ""),
+        "|---|---|---|---|---|" + ("---|" if with_servers else ""),
         *rows,
         "",
         "`soft` enforcement means the tool's limits are advisory only.",
         "",
+        *(
+            [
+                "`MCP servers` lists what a role can reach beyond `cao-mcp-server`. A role can "
+                "call every tool a listed server exposes.",
+                "",
+            ]
+            if with_servers
+            else []
+        ),
         *(
             ["`@level` after a model is the role's reasoning effort.", ""]
             if any(b.effort for b in cfg.roles.values())
