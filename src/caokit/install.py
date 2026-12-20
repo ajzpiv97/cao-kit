@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .adapters import ProcessResult, Runner, default_runner, load_adapter
+from .claude_agent import agents_dir, remove_agent, render_agent, write_agent
 from .config import Config
 from .render import profile_name, render_profile
 from .roster import check_roster
@@ -71,7 +72,26 @@ def render_all(cfg: Config) -> dict[str, str]:
             b.effort,
             b.mcp_servers,
             b.tools,
+            bool(b.claude_servers),
         )
+    return out
+
+
+def render_agents(cfg: Config, profiles: dict[str, str]) -> dict[str, str]:
+    """Render the Claude Code agent file of every role with ``claude_servers``.
+
+    Args:
+        cfg: The company configuration.
+        profiles: The result of :func:`render_all` for it.
+
+    Returns:
+        Mapping of profile name to agent file text; roles without the setting are absent.
+    """
+    out = {}
+    for role, b in cfg.roles.items():
+        if b.claude_servers:
+            name = profile_name(role, b.tool, cfg.project)
+            out[name] = render_agent(profiles[name], b.effort, b.claude_servers)
     return out
 
 
@@ -157,18 +177,30 @@ def install_profiles(
         Which profiles were installed and which failed.
 
     Raises:
-        InstallError: The roster violates a guardrail; nothing is attempted.
+        InstallError: The roster violates a guardrail or a role file cannot be rendered;
+            nothing is attempted.
     """
     home = home or cao_home()
     roster = check_roster(cfg)
     if roster.errors:
         raise InstallError("roster is invalid:\n  " + "\n  ".join(roster.errors))
-    profiles = render_all(cfg)
+    try:
+        profiles = render_all(cfg)
+        agents = render_agents(cfg, profiles)
+    except ValueError as e:
+        raise InstallError(str(e)) from e
     res = InstallResult()
     with tempfile.TemporaryDirectory(prefix="caokit-") as stage:
         for name, text in profiles.items():
             # `cao install <file>` names the profile after the file stem, so the
             # staged filename must be exactly the concrete profile name.
+            if name in agents:  # before the profile that names it
+                try:
+                    write_agent(name, agents[name], agents_dir())
+                except (OSError, ValueError) as e:
+                    out(f"agent file FAILED for {name}: {e}")
+                    res.failed.append(name)
+                    continue
             path = Path(stage) / (name + ".md")
             path.write_text(text, encoding="utf-8")
             v = runner(["cao", "profile", "validate", str(path)])
@@ -194,6 +226,8 @@ def install_profiles(
                 )
                 res.failed.append(name)
                 continue
+            if name not in agents:
+                remove_agent(name, agents_dir())  # left from when the role had claude_servers
             out(f"  installed {name} (verified byte for byte)")
             res.installed.append(name)
     return res
@@ -245,6 +279,7 @@ def uninstall_profiles(
         elif in_store and _failed_output(runner(["cao", "profile", "remove", name, "--yes"])):
             res.failed.append(name)
         else:
+            remove_agent(name, agents_dir())
             res.backup = _backup(home, [name], res.backup)
             res.removed.append(name)
     return res

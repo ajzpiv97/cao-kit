@@ -106,7 +106,7 @@ def load_role(role: str, role_dirs: Sequence[Path] = ()) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def _split(text: str) -> tuple[list[str], str] | None:
+def split_frontmatter(text: str) -> tuple[list[str], str] | None:
     """Split a role file into frontmatter lines and body; None without frontmatter."""
     m = re.match(r"^---\n(.*?)\n---\n(.*)$", text, re.S)
     return (m.group(1).split("\n"), m.group(2)) if m else None
@@ -114,7 +114,7 @@ def _split(text: str) -> tuple[list[str], str] | None:
 
 def role_description(text: str) -> str:
     """Return the ``description:`` of a role file, unquoted; empty if it has none."""
-    for line in (_split(text) or ([], ""))[0]:
+    for line in (split_frontmatter(text) or ([], ""))[0]:
         if line.startswith("description:"):
             return line.split(":", 1)[1].strip().strip("\"'")
     return ""
@@ -132,7 +132,7 @@ def check_role_text(text: str) -> tuple[list[str], list[str]]:
         description), a ``name:`` line (caokit sets the name), or an allow-everything tool
         list. Warning: no ``@cao-mcp-server``, so the role cannot report back.
     """
-    parts = _split(text)
+    parts = split_frontmatter(text)
     if parts is None:
         return ["it has no frontmatter (a block between two `---` lines at the top)"], []
     fm = parts[0]
@@ -167,6 +167,21 @@ def _block_end(lines: list[str], key: str) -> int | None:
     while end > start + 1 and not lines[end - 1].strip():
         end -= 1
     return end
+
+
+def block_lines(lines: list[str], key: str) -> list[str]:
+    """Return the lines inside the block-style ``key:`` entry, or [] if there is none."""
+    end = _block_end(lines, key)
+    if end is None:
+        return []
+    start = next(i for i, line in enumerate(lines) if line.startswith(key + ":"))
+    return lines[start + 1 : end]
+
+
+def block_items(lines: list[str], key: str) -> list[str]:
+    """Return the unquoted items of the block-style list ``key:``."""
+    items = (line.strip().removeprefix("-").strip() for line in block_lines(lines, key))
+    return [i.strip("\"'") for i in items if i and not i.startswith("#")]
 
 
 def _server_lines(name: str, srv: McpServer) -> list[str]:
@@ -215,7 +230,7 @@ def _add_tools(fm: list[str], tools: Sequence[str]) -> list[str]:
     end = _block_end(fm, "allowedTools")
     if end is None:
         raise ValueError("the role file has no `allowedTools:`; list the tools there instead")
-    have = {line.strip().removeprefix("-").strip().strip("\"'") for line in fm[:end]}
+    have = block_items(fm, "allowedTools")
     return [*fm[:end], *(f'  - "{t}"' for t in tools if t not in have), *fm[end:]]
 
 
@@ -228,6 +243,7 @@ def render_profile(
     effort: str | None = None,
     mcp_servers: Mapping[str, McpServer] | None = None,
     tools: Sequence[str] = (),
+    native_agent: bool = False,
 ) -> str:
     """Combine a role body with a tool adapter into a complete CAO profile.
 
@@ -245,6 +261,8 @@ def render_profile(
         mcp_servers: Extra MCP servers for this role, added to the role file's own. They are
             written in name order so the output is deterministic.
         tools: Extra CAO tools to allow, added to the role file's own.
+        native_agent: Start the role as the Claude Code agent of the same name, whose file
+            ``claude_agent`` writes.
 
     Returns:
         The profile text (frontmatter + body + optional "Tool notes" section).
@@ -254,7 +272,7 @@ def render_profile(
             effort setting, or the servers or tools cannot be added to the role file's
             frontmatter.
     """
-    parts = _split(load_role(role, role_dirs))
+    parts = split_frontmatter(load_role(role, role_dirs))
     if parts is None:
         raise ValueError(f"role {role} has no frontmatter")
     fm_lines, body = parts
@@ -270,6 +288,8 @@ def render_profile(
         # Provider-specific fields are injected right after the CAO ``role:`` line.
         if line.startswith("role:"):
             out.append("provider: " + adapter.cao_provider)
+            if native_agent:
+                out.append("native_agent: " + profile_name(role, adapter.id, project))
             if model:
                 out.append("model: " + json.dumps(model))  # quoted: IDs may contain dots/colons
             if effort:  # a JSON object is a YAML flow mapping, so CAO reads it as a dict

@@ -13,6 +13,7 @@ from .render import validate_project_name
 from .servers import (
     _COMMAND_RE,
     _URL_RE,
+    CLAUDE_SERVER_RE,
     RESERVED_SERVERS,
     SERVER_NAME_RE,
     HttpServer,
@@ -44,6 +45,8 @@ class Binding:
         mcp_servers: Extra MCP servers the role may use, by name, on top of
             ``cao-mcp-server``. CAO cannot limit which of a server's tools the role calls.
         tools: CAO tools the role may use beyond its role file, from :data:`GRANTABLE_TOOLS`.
+        claude_servers: Servers of the human's own Claude Code the role may use, each ``NAME``
+            as ``claude mcp list`` shows it, or ``NAME/tool`` for one tool. Claude only.
     """
 
     tool: str
@@ -51,6 +54,7 @@ class Binding:
     effort: str | None = None  # None = the tool's own setting (e.g. ~/.claude effortLevel)
     mcp_servers: dict[str, McpServer] = field(default_factory=dict)
     tools: tuple[str, ...] = ()
+    claude_servers: tuple[str, ...] = ()
 
 
 @dataclass
@@ -134,6 +138,22 @@ def parse_tools(raw: Any, where: str) -> tuple[str, ...]:
         if t not in GRANTABLE_TOOLS:
             raise ConfigError(
                 f"{where}: {t!r} cannot be added to a role (allowed: {', '.join(GRANTABLE_TOOLS)})"
+            )
+    return tuple(dict.fromkeys(raw))
+
+
+def parse_claude_servers(raw: Any, where: str) -> tuple[str, ...]:
+    """Validate a role's ``claude_servers`` list and return it without repeats.
+
+    Raises:
+        ConfigError: Not a list, or an entry that is not ``NAME`` or ``NAME/tool``.
+    """
+    if not isinstance(raw, list):
+        raise ConfigError(f"{where} must be a list")
+    for s in raw:
+        if not isinstance(s, str) or not CLAUDE_SERVER_RE.fullmatch(s) or s in RESERVED_SERVERS:
+            raise ConfigError(
+                f"{where}: {s!r} is not a server name from `claude mcp list`, or NAME/tool"
             )
     return tuple(dict.fromkeys(raw))
 
@@ -232,7 +252,9 @@ def parse_config(d: dict[str, Any]) -> Config:
         if r not in raw:
             raise ConfigError(f"missing role: roles.{r}")
         b = raw[r]
-        _only(b, {"tool", "model", "effort", "tools", "mcp_servers"}, "roles." + r)
+        _only(
+            b, {"tool", "model", "effort", "tools", "mcp_servers", "claude_servers"}, "roles." + r
+        )
         if not isinstance(b.get("tool"), str) or not b["tool"]:
             raise ConfigError(f"roles.{r}.tool must be a non-empty string")
         for k in ("model", "effort"):
@@ -241,7 +263,8 @@ def parse_config(d: dict[str, Any]) -> Config:
                 raise ConfigError(f"roles.{r}.{k} must be a non-empty string")
         servers = parse_mcp_servers(b.get("mcp_servers", {}), f"roles.{r}.mcp_servers")
         tools = parse_tools(b.get("tools", []), f"roles.{r}.tools")
-        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"), servers, tools)
+        mine = parse_claude_servers(b.get("claude_servers", []), f"roles.{r}.claude_servers")
+        roles[r] = Binding(b["tool"], b.get("model"), b.get("effort"), servers, tools, mine)
     for k in POLICY_KEYS:
         if not isinstance(pol.get(k, False), bool):
             raise ConfigError(f"policy.{k} must be true or false")
@@ -315,5 +338,7 @@ def dump_config(c: Config) -> str:
             out.append(f"effort = {q(b.effort)}")
         if b.tools:
             out.append(f"tools = {q(b.tools)}")
+        if b.claude_servers:
+            out.append(f"claude_servers = {q(b.claude_servers)}")
         out += dump_mcp_servers(r, b.mcp_servers)
     return "\n".join(out) + "\n"

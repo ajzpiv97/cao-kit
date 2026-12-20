@@ -45,7 +45,7 @@ def render_roster_md(cfg: Config, suggestion: Suggestion | None) -> str:
     Returns:
         The Markdown text, ending in a newline.
     """
-    with_servers = any(b.mcp_servers for b in cfg.roles.values())
+    with_servers = any(b.mcp_servers or b.claude_servers for b in cfg.roles.values())
     with_tools = any(b.tools for b in cfg.roles.values())
     rows = []
     for role, b in cfg.roles.items():
@@ -58,7 +58,8 @@ def render_roster_md(cfg: Config, suggestion: Suggestion | None) -> str:
         if with_tools:
             row += " " + (", ".join(f"`{t}`" for t in b.tools) or "none") + " |"
         if with_servers:
-            row += " " + (", ".join(f"`{n}`" for n in b.mcp_servers) or "none") + " |"
+            names = [*b.mcp_servers, *b.claude_servers]
+            row += " " + (", ".join(f"`{n}`" for n in names) or "none") + " |"
         rows.append(row)
     lines = [
         "# Roster",
@@ -92,7 +93,7 @@ def render_roster_md(cfg: Config, suggestion: Suggestion | None) -> str:
         *(
             [
                 "`MCP servers` lists what a role can reach beyond `cao-mcp-server`. A role can "
-                "call every tool a listed server exposes.",
+                "call every tool a listed server exposes; `SERVER/tool` is that one tool only.",
                 "",
             ]
             if with_servers
