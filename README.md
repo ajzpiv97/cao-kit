@@ -180,9 +180,35 @@ tools = ["web_fetch"]
 ### Giving a role an MCP server
 
 Every profile declares one MCP server, `cao-mcp-server`, which is how a role reports back. CAO launches
-Claude with `--strict-mcp-config`, so a role sees **only** the servers its profile declares. Connectors
-synced from your claude.ai account (Google Docs, Drive, Sheets) are not declared in any file, so a
-CAO-launched role cannot reach them. To give a role a server, name it in `caokit.toml`:
+Claude with `--strict-mcp-config`, so a role sees **only** the servers its profile declares. There are two
+ways to give a role more.
+
+**A server you already have in Claude Code** (Claude roles only), including connectors of your claude.ai
+account such as Google Drive. You pick each one by the name `claude mcp list` shows; the rest stay out of
+reach, and so does anything you connect later:
+
+```bash
+caokit mcp use general "claude.ai Google Drive" --project ~/proj-a                 # every tool it has
+caokit mcp use general "claude.ai Google Drive" --only search_files,read_file_content --project ~/proj-a
+caokit mcp remove general "claude.ai Google Drive" --project ~/proj-a
+caokit install --project ~/proj-a                                                  # then start a new session
+```
+
+```toml
+[roles.general]
+claude_servers = ["claude.ai Google Drive/search_files", "claude.ai Google Drive/read_file_content"]
+```
+
+- The role uses your sign-in, so it acts as you. Prefer `--only` with the tools it needs: Drive's full set
+  can share and trash files.
+- `use` replaces what the role had of that server. A project's `claude_servers` list replaces the user-level one.
+- To make this work, `caokit install` also writes `~/.claude/agents/<profile>.md`, and CAO starts the role as
+  that Claude Code agent. Its instructions then replace Claude Code's standard prompt instead of adding to
+  it. The role's model and effort come from that file, so `caokit status` shows `Honored: no`.
+- The role cannot call the tools of servers you did not pick, but their names and usage notes may still
+  appear in its context.
+
+**A server only this role should have**, declared in `caokit.toml`:
 
 ```bash
 caokit mcp add engineer docs --url https://mcp.example.com/mcp          # user level
@@ -270,7 +296,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | `caokit uninstall [--project REPO] [--yes]` | Remove a roster's profiles from CAO. Leftover `agent-context` copies are moved to a backup, not deleted |
 | `caokit init REPO [--name P] [--override ROLE=TOOL[:MODEL][@EFFORT]] [--force-project]` | Scaffold `.caokit/` in a git repo; `--name` namespaces its profiles; `--force-project` overwrites an existing project file |
 | `caokit role list\|add\|remove [NAME] [TOOL[:MODEL][@EFFORT]] [--project REPO] [--from FILE]` | Manage [custom roles](#custom-roles) beyond the four built-in ones |
-| `caokit mcp list\|add\|remove [ROLE] [NAME] [--url URL \| -- CMD ARG...] [--project REPO]` | Give a role extra [MCP servers](#giving-a-role-an-mcp-server) |
+| `caokit mcp list\|add\|use\|remove [ROLE] [NAME] [--url URL \| -- CMD ARG...] [--only TOOL,...] [--project REPO]` | Give a role extra [MCP servers](#giving-a-role-an-mcp-server) |
 | `caokit reset [--yes]` | Back up CAO's state, reinstall CAO 2.5.4 and the profiles |
 
 **Running a session**

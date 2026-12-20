@@ -13,7 +13,14 @@ from pathlib import Path
 from . import __version__, schedule, worktrees
 from .adapters import ROLES, AdapterError, adapter_ids, default_runner, load_adapter
 from .company import CompanyError, create_company, parse_binding, write_company
-from .config import Binding, ConfigError, default_path, load_config, parse_mcp_servers
+from .config import (
+    Binding,
+    ConfigError,
+    default_path,
+    load_config,
+    parse_claude_servers,
+    parse_mcp_servers,
+)
 from .doctor import format_report, run_doctor
 from .init_project import InitError, init_project, write_roster
 from .install import (
@@ -33,7 +40,15 @@ from .launch import (
     session_id,
     session_name,
 )
-from .mcp_servers import McpError, add_server, describe, list_servers, remove_server
+from .mcp_servers import (
+    McpError,
+    add_server,
+    describe,
+    list_claude_servers,
+    list_servers,
+    remove_server,
+    set_claude_server,
+)
 from .merges import accept_merged
 from .project import (
     check_effective,
@@ -681,11 +696,11 @@ def cmd_role(a: argparse.Namespace) -> int:
 
 
 def cmd_mcp(a: argparse.Namespace) -> int:
-    """Run ``caokit mcp list|add|remove``: give a role extra MCP servers.
+    """Run ``caokit mcp list|add|use|remove``: give a role extra MCP servers.
 
     Args:
         a: Parsed arguments (``action``, ``role``, ``name``, ``url``, ``command``,
-            ``project``, ``config``).
+            ``only``, ``project``, ``config``).
 
     Returns:
         0 on success, 1 if the config or roster is invalid, 2 on a usage error.
@@ -695,17 +710,28 @@ def cmd_mcp(a: argparse.Namespace) -> int:
     try:
         if a.action == "list":
             base = load_config(a.config)
-            found = list_servers(effective_config(repo, base) if repo else base)
+            cfg = effective_config(repo, base) if repo else base
+            found, mine = list_servers(cfg), list_claude_servers(cfg)
             for role, name, srv in found:
                 print(f"{role:<10} {name:<20} {describe(srv)}")
-            if not found:
+            for role, entry in mine:
+                print(f"{role:<10} {entry} (from your Claude Code)")
+            if not (found or mine):
                 print("No extra MCP servers. Add one with `caokit mcp add ROLE NAME --url URL`.")
             return 0
         if not (a.role and a.name):
             print(f"error: `caokit mcp {a.action}` needs a role and a server name", file=sys.stderr)
             return 2
+        if a.action != "use" and a.only:
+            print("error: --only goes with `caokit mcp use`", file=sys.stderr)
+            return 2
+        if a.action == "use":
+            return _mcp_use(a, repo, scope)
         if a.action == "remove":
-            path = remove_server(a.role, a.name, a.config, repo)
+            if _uses_claude_server(a, repo):
+                path = set_claude_server(a.role, a.name, (), a.config, repo).config_file
+            else:
+                path = remove_server(a.role, a.name, a.config, repo)
             print(f"Removed {a.name} from {a.role} in {path}")
             print(f"Next: caokit install{scope}")
             return 0
@@ -724,6 +750,43 @@ def cmd_mcp(a: argparse.Namespace) -> int:
     for w in res.warnings:
         print("WARNING: " + w)
     print(f"{a.role} can now use {a.name} ({describe(server)}); written to {res.config_file}")
+    print(f"Next: caokit install{scope}")
+    return 0
+
+
+def _uses_claude_server(a: argparse.Namespace, repo: Path | None) -> bool:
+    """Return True if the role's server ``a.name`` is one of its ``claude_servers`` only."""
+    base = load_config(a.config)
+    b = (effective_config(repo, base) if repo else base).roles.get(a.role)
+    return (
+        b is not None
+        and a.name not in b.mcp_servers
+        and any(s.partition("/")[0] == a.name for s in b.claude_servers)
+    )
+
+
+def _mcp_use(a: argparse.Namespace, repo: Path | None, scope: str) -> int:
+    """Handle ``caokit mcp use``: let a role use a server from the human's own Claude Code."""
+    if a.url or a.command or "/" in a.name:
+        print(
+            "error: `caokit mcp use` takes a name from `claude mcp list`, and --only for single "
+            "tools",
+            file=sys.stderr,
+        )
+        return 2
+    tools = [t.strip() for t in a.only.split(",")] if a.only is not None else None
+    entries = [a.name] if tools is None else [f"{a.name}/{t}" for t in tools]
+    parse_claude_servers(entries, "server")
+    res = set_claude_server(a.role, a.name, entries, a.config, repo)
+    for w in res.warnings:
+        print("WARNING: " + w)
+    try:
+        known = default_runner(["claude", "mcp", "get", a.name]).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        known = False
+    if not known:
+        print(f"WARNING: `claude mcp get {a.name!r}` does not find it; compare `claude mcp list`")
+    print(f"{a.role} can now use {', '.join(entries)}; written to {res.config_file}")
     print(f"Next: caokit install{scope}")
     return 0
 
@@ -928,12 +991,17 @@ def main(argv: Sequence[str] | None = None) -> int:
     ro.add_argument("--project", metavar="REPO", help="act on this project, not the user level")
     ro.add_argument("--from", dest="source", metavar="FILE", help="add: copy this role file")
     ro.set_defaults(fn=cmd_role)
-    mc = sub.add_parser("mcp", help="list, add or remove the extra MCP servers a role may use")
-    mc.add_argument("action", choices=["list", "add", "remove"])
+    mc = sub.add_parser("mcp", help="list, add, use or remove a role's extra MCP servers")
+    mc.add_argument("action", choices=["list", "add", "use", "remove"])
     mc.add_argument("role", nargs="?", help="role the server is for, e.g. engineer")
-    mc.add_argument("name", nargs="?", help="server name: lowercase letters, digits and -")
+    mc.add_argument(
+        "name",
+        nargs="?",
+        help="add: a new name (lowercase letters, digits, -); use: a name from `claude mcp list`",
+    )
     mc.add_argument("command", nargs="*", help="add: after `--`, a local server's command and args")
     mc.add_argument("--url", help="add: an http(s) server's address, instead of a command")
+    mc.add_argument("--only", metavar="TOOL,...", help="use: only these tools of the server")
     mc.add_argument("--project", metavar="REPO", help="act on this project, not the user level")
     mc.set_defaults(fn=cmd_mcp)
     tk = sub.add_parser("tasks", help="list open tasks and blockers, or archive finished ones")

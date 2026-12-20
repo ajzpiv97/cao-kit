@@ -76,6 +76,8 @@ def check_roster(cfg: Config) -> Result:
                 "where a page may try to give it instructions, and what it looks up leaves your "
                 "machine"
             )
+        if cfg.roles[role].claude_servers and a.status != "parked":
+            _check_claude_servers(role, cfg.roles[role].claude_servers, a, res)
         if cfg.roles[role].mcp_servers and a.status != "parked":
             _check_servers(role, cfg.roles[role].mcp_servers, a, res)
     if "engineer" in adapters and "inspector" in adapters:
@@ -103,6 +105,23 @@ def _check_servers(role: str, servers: dict[str, McpServer], adapter: Adapter, r
         res.warnings.append(
             f"roles.{role} uses {adapter.id!r}, which registers MCP servers in its own "
             "machine-wide config, so they stay for every session until removed"
+        )
+
+
+def _check_claude_servers(
+    role: str, servers: tuple[str, ...], adapter: Adapter, res: Result
+) -> None:
+    """Refuse ``claude_servers`` on another tool; warn what the role can do with them."""
+    if adapter.cao_provider != "claude_code":
+        res.errors.append(f"roles.{role}: claude_servers needs a Claude tool, not {adapter.id!r}")
+        return
+    res.warnings.append(
+        f"roles.{role} can use {', '.join(servers)} from your Claude Code, signed in as you"
+    )
+    if whole := [s for s in servers if "/" not in s]:
+        res.warnings.append(
+            f"roles.{role} gets every tool of {', '.join(whole)}, including any that change, share "
+            "or delete; `caokit mcp use ROLE NAME --only TOOL,TOOL` gives it less"
         )
 
 

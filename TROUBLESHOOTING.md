@@ -148,15 +148,16 @@ in the role's profile. Claude then ignores every other source, including connect
 claude.ai account. Listing a connector under `allowedTools` does not help: CAO uses that list only to block
 its own tools (`execute_bash`, `fs_*`, `web_fetch`) and skips every `@server` entry.
 
-Give the role a server it can start itself:
+Name the connector for that role, exactly as `claude mcp list` shows it, then start a new session:
 
 ```bash
-caokit mcp add engineer docs --url https://mcp.example.com/mcp
+caokit mcp use general "claude.ai Google Drive" --only search_files,read_file_content
 caokit install
 ```
 
-See [Giving a role an MCP server](README.md#giving-a-role-an-mcp-server). If the service has no server of
-that kind, do that work in a normal Claude Code session instead of through CAO.
+If it still does not see it, run `claude mcp list`: the server must show as connected there. An entry of your
+own at the same address can keep the connector from loading, so remove it. See
+[Giving a role an MCP server](README.md#giving-a-role-an-mcp-server).
 
 ## Claude Code login or trust prompt appears inside CAO
 
