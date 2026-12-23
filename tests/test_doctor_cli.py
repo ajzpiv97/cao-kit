@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 from caokit import cli
+from caokit.adapters import load_adapter
 from caokit.config import Binding, Config, dump_config
 from caokit.doctor import Report, format_report, run_doctor
 from caokit.install import InstallResult
@@ -209,6 +210,26 @@ class DoctorTests(unittest.TestCase):
         self.write(cfg)
         rep = run_doctor(self.cfg_path, make_runner(), ALL_BINARIES.get)
         self.assertEqual(levels(rep, "roster: engineer uses"), ["warn"])
+
+    def test_configured_model_the_tool_no_longer_lists_warns_with_replacement(self):
+        rec = load_adapter("antigravity").cap("scout").recommended_model
+        cfg = good_config()
+        cfg.roles["scout"] = Binding("antigravity", "gemini-9-gone")
+        cfg.roles["inspector"] = Binding("antigravity", "gemini-listed")
+        self.write(cfg)
+        listed = {("agy", "models"): R(0, f"gemini-listed\tL\n{rec}\tR\n")}
+        rep = run_doctor(self.cfg_path, make_runner(listed), ALL_BINARIES.get)
+        found = [c for c in rep.checks if "not listed" in c.text]
+        self.assertEqual([c.level for c in found], ["warn"])
+        self.assertIn("roles.scout", found[0].text)
+        self.assertIn(str(rec), found[0].text)
+        self.assertFalse(rep.failed)
+
+    def test_models_not_checked_when_the_tool_cannot_list_them(self):
+        self.write(good_config())
+        logged_out = {("agy", "models"): R(1, "", "not logged in")}
+        rep = run_doctor(self.cfg_path, make_runner(logged_out), ALL_BINARIES.get)
+        self.assertEqual(levels(rep, "roles."), [])  # the auth failure already says why
 
     def test_default_config_path_used_when_none(self):
         with mock.patch.dict("os.environ", {"CAOKIT_HOME": str(self.cfg_path.parent)}):

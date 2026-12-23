@@ -27,10 +27,12 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - CI runs on Linux, so it no longer waits for a scarce macOS runner. caokit still supports only macOS.
 - CI runs on every Python from 3.11 to 3.15, not only 3.11 and 3.13, and the package lists 3.14 and 3.15 as supported. `requires-python` stays `>=3.11` with no upper bound.
 - Recommended Claude models swapped: `opus` for the General and `sonnet` for the engineer, matching the roster every live run used. The README example follows.
+- Recommended Antigravity models: `gemini-helium-medium` for the scout, and `gemini-4-neon-high` for the inspector and a soft engineer. Google now offers the old ones (`gemini-3.8-flash-medium`, `gemini-4-argon-high`) on Enterprise plans only, so `agy models` no longer lists them on other plans. If your `~/.config/caokit/caokit.toml` or a project's `.caokit/caokit.toml` names an old one, change its `model` line and run `caokit install` again. Neon needs a paid plan; on a free or Plus plan use `gemini-helium-high` for the inspector.
 - **The project folder is now `.caokit/`, not `.company/`**, following the convention of naming a tool's folder after the tool. In an existing project: `mv .company .caokit`, then `caokit init <repo>` (updates `.gitignore` and `ROSTER.md`) and `caokit install` again, because the role prompts name the folder. `caokit init` and the project commands say this when they find the old folder; nothing is moved for you.
 - A role name that is not built in is no longer a config error by itself; it is a custom role and is rejected by the roster rules if it has no role file.
 
 ### Fixed
+- A model that its tool does not list is reported with the recommended replacement, if your account lists that one. `caokit doctor` now warns about such models in an existing `caokit.toml`; before, nothing did.
 - `caokit role remove --project` also removes the role's MCP servers from the project file. Left behind, they made the file invalid.
 - `ROSTER.md` shows a role's reasoning effort in the Model cell (`sonnet@high`), so the General sees the same binding as `caokit role list` and the profiles (#4).
 - `caokit install --project` rewrites `ROSTER.md` after a successful install, so a hand edit of `.caokit/caokit.toml` no longer leaves the roster out of date (#4).

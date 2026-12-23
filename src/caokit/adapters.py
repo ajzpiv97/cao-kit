@@ -263,8 +263,27 @@ def list_models(adapter: Adapter, runner: Runner = default_runner) -> list[str]:
     return ids
 
 
+def unlisted_model(adapter: Adapter, model: str, known: list[str], role: str | None) -> str:
+    """Say that a tool does not list ``model``, and what to use instead.
+
+    Args:
+        adapter: The tool the model is for.
+        model: The unlisted model ID.
+        known: Model IDs the tool lists.
+        role: Role the model is for; its recommended model is suggested if listed.
+
+    Returns:
+        The message, without a role prefix.
+    """
+    cmd = " ".join(adapter.models_list_cmd)
+    rec = adapter.cap(role).recommended_model if role else None
+    # The list depends on the user's plan, so the recommended model may be missing too.
+    fix = f"use {rec!r}, recommended for {role}" if rec in known else "pick one it lists"
+    return f"model {model!r} is not listed by `{cmd}`; {fix}"
+
+
 def validate_model(
-    adapter: Adapter, model: str, runner: Runner = default_runner
+    adapter: Adapter, model: str, runner: Runner = default_runner, role: str | None = None
 ) -> tuple[list[str], list[str]]:
     """Check a model ID against the tool; return ``(errors, warnings)``.
 
@@ -275,6 +294,7 @@ def validate_model(
         adapter: The tool the model is for.
         model: Model ID to check.
         runner: Executes the list command; injected for tests.
+        role: Role the model is for, so an error can name its recommended model.
 
     Returns:
         A ``(errors, warnings)`` pair of message lists.
@@ -285,8 +305,7 @@ def validate_model(
         except AdapterError as e:
             return [f"cannot validate model {model!r} for {adapter.id}: {e}"], []
         if model not in known:
-            cmd = " ".join(adapter.models_list_cmd)
-            return [f"model {model!r} is not listed by `{cmd}`"], []
+            return [unlisted_model(adapter, model, known, role)], []
         return [], []
     if model in adapter.model_aliases or re.fullmatch(adapter.model_shape, model):
         return [], []

@@ -56,8 +56,8 @@ SESSION = "cao-" + PROJECT  # CAO prefixes the --session-name it is given
 ROSTER = {
     "general": ("claude", "sonnet"),
     "engineer": ("claude", "sonnet"),
-    "scout": ("antigravity", "gemini-3.8-flash-medium"),
-    "inspector": ("antigravity", "gemini-4-argon-high"),
+    "scout": ("antigravity", "gemini-helium-medium"),
+    "inspector": ("antigravity", "gemini-4-neon-high"),
 }
 PROVIDER = {"claude": "claude_code", "antigravity": "antigravity_cli"}
 PROFILE = {role: profile_name(role, tool, PROJECT) for role, (tool, _m) in ROSTER.items()}
