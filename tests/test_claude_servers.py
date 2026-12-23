@@ -35,6 +35,11 @@ def config(*servers, role="general"):
     return cfg
 
 
+def mine(*servers):
+    """Servers on a worker: the General has an agent file with or without them."""
+    return config(*servers, role="engineer")
+
+
 def agent(cfg, name="general-claude"):
     return render_agents(cfg, render_all(cfg))[name]
 
@@ -106,16 +111,16 @@ class RenderTests(unittest.TestCase):
         self.assertIn(
             "\nmcpServers:\n  - cao-mcp-server:\n      type: stdio\n"
             "      command: cao-mcp-server\n      args: []\n"
-            '  - docs:\n      type: http\n      url: "https://x.example"\n---\n',
+            '  - docs:\n      type: http\n      url: "https://x.example"\nhooks:\n',
             text,
         )
         self.assertEqual(text.split("\n---\n", 1)[1], profile.split("\n---\n", 1)[1])
 
-    def test_only_a_role_with_the_setting_is_started_as_an_agent(self):
-        plain, chosen = render_all(good_config()), render_all(config(DRIVE))
-        self.assertNotIn("native_agent", "".join(plain.values()))
-        self.assertIn("\nnative_agent: general-claude\n", chosen["general-claude"])
-        self.assertEqual(chosen["engineer-claude"], plain["engineer-claude"])
+    def test_a_worker_is_started_as_an_agent_only_with_the_setting(self):
+        plain, chosen = render_all(good_config()), render_all(config(DRIVE, role="engineer"))
+        self.assertNotIn("native_agent", plain["engineer-claude"])
+        self.assertIn("\nnative_agent: engineer-claude\n", chosen["engineer-claude"])
+        self.assertEqual(chosen["general-claude"], plain["general-claude"])
 
     def test_a_profile_that_lists_no_tools_is_refused(self):
         with self.assertRaisesRegex(ValueError, "no `allowedTools:`"):
@@ -131,32 +136,32 @@ class InstallTests(unittest.TestCase):
         patch.start()
         self.addCleanup(patch.stop)
         self.cao = self.home / "cao"
-        self.file = self.home / ".claude" / "agents" / "general-claude.md"
+        self.file = self.home / ".claude" / "agents" / "engineer-claude.md"
 
     def install(self, cfg):
         return install_profiles(cfg, self.cao, FakeCao(self.cao), out=lambda *_: None)
 
     def test_the_agent_file_comes_and_goes_with_the_setting(self):
-        self.assertEqual(self.install(config(DRIVE)).failed, [])
-        self.assertEqual(self.file.read_text(), agent(config(DRIVE)))
-        self.assertEqual(self.install(config(READ)).failed, [])
-        self.assertEqual(self.file.read_text(), agent(config(READ)))
+        self.assertEqual(self.install(mine(DRIVE)).failed, [])
+        self.assertEqual(self.file.read_text(), agent(mine(DRIVE), "engineer-claude"))
+        self.assertEqual(self.install(mine(READ)).failed, [])
+        self.assertEqual(self.file.read_text(), agent(mine(READ), "engineer-claude"))
         self.assertEqual(self.install(good_config()).failed, [])
         self.assertFalse(self.file.exists())
 
     def test_someone_else_s_agent_file_is_never_touched(self):
         self.file.parent.mkdir(parents=True)
-        self.file.write_text("---\nname: general-claude\n---\nmine\n")
-        self.assertEqual(self.install(config(DRIVE)).failed, ["general-claude"])
+        self.file.write_text("---\nname: engineer-claude\n---\nmine\n")
+        self.assertEqual(self.install(mine(DRIVE)).failed, ["engineer-claude"])
         self.assertEqual(self.install(good_config()).failed, [])
         self.assertIn("mine", self.file.read_text())
 
     def test_uninstall_removes_the_agent_file(self):
-        self.install(config(DRIVE))
-        uninstall_profiles(config(DRIVE), self.cao, FakeCao(self.cao))
+        self.install(mine(DRIVE))
+        uninstall_profiles(mine(DRIVE), self.cao, FakeCao(self.cao))
         self.assertTrue(self.file.exists(), "a dry run removes nothing")
         ok = subprocess.CompletedProcess([], 0, "", "")
-        uninstall_profiles(config(DRIVE), self.cao, lambda *_: ok, apply=True)
+        uninstall_profiles(mine(DRIVE), self.cao, lambda *_: ok, apply=True)
         self.assertFalse(self.file.exists())
 
     def test_a_role_file_that_cannot_be_rendered_is_an_install_error(self):

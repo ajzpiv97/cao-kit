@@ -205,6 +205,7 @@ class InitTests(unittest.TestCase):
             ".caokit/tasks/TASK_TEMPLATE.md",
             ".caokit/reviews",
             ".caokit/handoffs",
+            ".caokit/inbox",
         ):
             self.assertTrue((r / rel).exists(), rel)
         roster = (r / ".caokit/ROSTER.md").read_text()

@@ -256,7 +256,7 @@ args = ["-y", "some-notes-server"]
    unless you explicitly waive it, and the waiver goes in `DECISIONS.md`.
 2. **Approval.** Only your explicit approval moves a plan-path task to `APPROVED`, logged in
    `DECISIONS.md`. You own the acceptance checks and the allowed-path review.
-3. **Clarification.** Workers ask the General with `send_message`; the General answers from the task
+3. **Clarification.** Workers ask the General (see [Worker reports](#worker-reports)); the General answers from the task
    file and repository if it can, and otherwise asks you. It does not guess.
 4. **Authorised validation commands.** The engineer and inspector run exactly the commands the task
    lists and nothing else (no `rm`/cleanup, installs, network, or state-changing git). Both write a
@@ -277,10 +277,27 @@ rest of `.caokit/` is git-ignored.
 - `caokit launch` **without** `--headless` attaches you to the General's Claude Code inside tmux.
   Workers are other tmux windows: `Ctrl-b w` lists them, `Ctrl-b d` detaches (the session keeps running).
 - Web UI with live terminals: `http://127.0.0.1:9889/` (root path only). `cao tui` also exists.
-- **Don't type into the General while it is mid-turn.** Worker reports queue and are delivered when it
-  is idle. For check-ins use `caokit send "<msg>"`.
+- Type to the General whenever you like, in its own terminal. With a Claude General, worker reports do
+  not go through your input box (see [Worker reports](#worker-reports)).
+- `caokit send "<msg>"` messages the General from another terminal. CAO pastes that message into the
+  General's input box, so don't use it while you have a draft there.
 - Session names get a `cao-` prefix (project `proja` becomes `cao-proja`).
 - Never use `cao launch --yolo` and never `allowedTools: ["*"]`: both bypass restrictions.
+
+### Worker reports
+
+CAO delivers a message by pasting it into a terminal and pressing Enter. In the General's terminal that
+would also send whatever you had half typed. So with a Claude General, an assigned worker writes its
+report or question to `.caokit/inbox/`. A Claude Code hook on the General notices the file within
+seconds and hands it over, and your draft stays as it was. Delivered reports are kept in
+`.caokit/inbox/read/`.
+
+The hook is in `~/.claude/agents/<general profile>.md`, which `caokit install` writes, so it runs for the
+General only and your own Claude Code settings are not changed. The General always starts as that agent;
+its `tools` list still limits what it can call.
+
+Claude Code is the only tool that can be woken this way. With a General on another tool, workers use
+CAO's `send_message`, which pastes: don't leave a draft in that terminal.
 
 ## Commands
 

@@ -2,9 +2,10 @@
 
 ## CAO primitives
 
-- `assign` is for parallel or long-running independent work. It returns a terminal ID; the worker later calls `send_message` back to its parent.
+- `assign` is for parallel or long-running independent work. It returns a terminal ID; the worker later reports back to its parent.
 - `handoff` is for synchronous work where the caller needs the result before continuing. The worker is temporary and is removed after successful completion.
-- `send_message` is for steering an existing terminal or returning an assigned result.
+- `send_message` is for steering an existing terminal.
+- An assigned worker reports the way its profile says: a file in `.caokit/inbox/` when the profile has a "Reporting to the General" section, otherwise `send_message` without `receiver_id`.
 
 ## Prototype hierarchy
 

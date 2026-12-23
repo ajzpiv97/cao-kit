@@ -69,8 +69,8 @@ from a previous CAO install, so stop your sessions with `caokit stop`, stop that
 
 ## The General ignores my message
 
-Don't type into the General while it is mid-turn. Worker reports queue and are delivered when it is
-idle. Use `caokit send "<msg>" --repo <project>` for check-ins. A bare word such as "confirm" is not
+What you type in its terminal while it is mid-turn is queued by Claude Code. `caokit send` is refused
+until the General is idle. A bare word such as "confirm" is not
 treated as approval: the General asks what you meant.
 
 ## `validate_e2e.py` says "A 'cao-e2e' session is already running"
@@ -118,7 +118,17 @@ caokit status <project>
 
 ## A worker completed but the General did not react
 
-Messages are queued and normally delivered when the receiver reaches an idle/completed state. Check status, then nudge the General without asking it to repeat completed work:
+With a Claude General, reports are files in `.caokit/inbox/`, moved to `.caokit/inbox/read/` once delivered.
+
+- **The report is still in `.caokit/inbox/`:** the General is not listening. It starts to listen when a
+  turn ends, so send it any message. It stops after a day of silence, and when you interrupt it with Esc
+  while it handles a report. If reports never arrive, check that the session was started after
+  the last `caokit install`, and that `disableAllHooks` is not set in your Claude Code settings.
+- **There is no report in either folder:** the worker did not write one. Look at its terminal.
+
+With a General on another tool, messages are queued by CAO and normally delivered when the receiver reaches an idle/completed state.
+
+In both cases, check status, then nudge the General without asking it to repeat completed work:
 
 ```bash
 caokit status <project>
