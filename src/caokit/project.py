@@ -431,7 +431,7 @@ def check_effective(
             adapter = load_adapter(b.tool)
         except AdapterError:
             continue  # unknown tool is already reported by the roster rules
-        e, w = validate_model(adapter, b.model, runner)
+        e, w = validate_model(adapter, b.model, runner, role)
         errors += [f"roles.{role}: {x}" for x in e]
         warnings += [f"roles.{role}: {x}" for x in w]
     return errors, warnings

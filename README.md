@@ -82,7 +82,7 @@ caokit doctor                                             # CLIs, auth, CAO vers
 
 ```bash
 caokit company create --general claude:opus --engineer claude:sonnet \
-    --scout antigravity:gemini-3.8-flash-medium --inspector antigravity:gemini-4-argon-high
+    --scout antigravity:gemini-helium-medium --inspector antigravity:gemini-4-neon-high
 caokit install                         # render and install the profiles into CAO
 caokit init /path/to/repo              # scaffold .caokit/, ROSTER.md, merge .gitignore
 caokit server                          # terminal A: start cao-server (leave running)
@@ -108,8 +108,8 @@ application-source changes.
 |---|---|---|---|
 | `general` | Claude Code, `permissionMode: auto` | Single entry point: task intake, dispatch, acceptance procedure, synthesis | Native: no Bash, Agent/Task, Monitor, or web ([can be added](#giving-a-role-web-access)). Read, list and write plus `cao-mcp-server` |
 | `engineer` | Claude Code | Implements; runs **only** the task's authorised validation commands | Web blocked. `execute_bash` also unlocks Claude's Agent/Task tools, so "no subagents" is instruction-only |
-| `scout` | Antigravity (`gemini-3.8-flash-medium`) | Research; does not build | Advisory only |
-| `inspector` | Antigravity (`gemini-4-argon-high`) | Independent review; re-runs the authorised commands | Advisory only |
+| `scout` | Antigravity (`gemini-helium-medium`) | Research; does not build | Advisory only |
+| `inspector` | Antigravity (`gemini-4-neon-high`) | Independent review; re-runs the authorised commands | Advisory only |
 
 Why this split: **Claude implements, Antigravity inspects Claude's code.** Claude's tool limits are
 enforced natively by CAO. Antigravity's are **advisory**: CAO launches it with
@@ -152,7 +152,7 @@ edit the file, run `caokit install` and relaunch.
 A ready-made example is [`examples/roles/adversary.md`](https://github.com/ajzpiv97/cao-kit/blob/main/examples/roles/adversary.md):
 an adversarial reviewer that attacks a change after the inspector approved it and backs every
 finding with a reproduction script. Add it from a checkout with
-`caokit role add adversary antigravity:gemini-4-argon-high --from examples/roles/adversary.md`.
+`caokit role add adversary antigravity:gemini-4-neon-high --from examples/roles/adversary.md`.
 In a live run on a path-handling task, the General chose it unprompted from its description, and it
 reproduced a symlink escape that the engineer's tests and the inspector had both passed.
 

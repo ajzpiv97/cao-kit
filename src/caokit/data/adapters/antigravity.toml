@@ -24,15 +24,15 @@ can_fill = "yes"                   # soft enforcement still requires --allow-sof
 
 [roles.engineer]
 can_fill = "yes"                   # soft enforcement still requires --allow-soft-engineer
-recommended_model = "gemini-4-argon-high"
+recommended_model = "gemini-4-neon-high"
 
 [roles.scout]
 can_fill = "yes"
-recommended_model = "gemini-3.8-flash-medium"
+recommended_model = "gemini-helium-medium"
 
 [roles.inspector]
 can_fill = "yes"
-recommended_model = "gemini-4-argon-high"
+recommended_model = "gemini-4-neon-high"
 
 [notes]
 text = "CAO launches Antigravity with `--dangerously-skip-permissions`, so the tool limits in this profile are advisory only. Follow the boundaries above exactly; nothing enforces them."

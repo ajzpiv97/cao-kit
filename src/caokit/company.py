@@ -81,7 +81,7 @@ def create_company(
             continue  # already reported by check_roster as an unknown tool
         rec = a.cap(role).recommended_model
         if b.model:
-            e, w = validate_model(a, b.model, runner)
+            e, w = validate_model(a, b.model, runner, role)
             errors += [f"roles.{role}: {x}" for x in e]
             r.warnings += [f"roles.{role}: {x}" for x in w]
             if rec and b.model != rec:  # advice only: the user's choice wins

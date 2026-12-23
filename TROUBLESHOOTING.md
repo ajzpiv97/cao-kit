@@ -43,7 +43,7 @@ cao-server --terminal tmux
 
 Antigravity should not be tested through the `herdr` backend.
 
-Also verify that the models in your `caokit.toml` appear verbatim in `agy models`. `caokit company create` checks this when it writes the file.
+Also verify that the models in your `caokit.toml` appear verbatim in `agy models`. `caokit company create` checks this when it writes the file, and `caokit doctor` warns about a model that is no longer listed and names the replacement.
 
 ## `cao install` printed `Error: ...` but exited 0
 

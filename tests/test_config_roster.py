@@ -226,6 +226,26 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 1)
 
+    def test_unlisted_model_names_the_recommended_replacement(self):
+        agy = load_adapter("antigravity")
+        rec = agy.cap("scout").recommended_model
+        errors, _ = validate_model(
+            agy, "gemini-9-gone", lambda _: FakeResult(0, f"{rec}\tR\n"), role="scout"
+        )
+        self.assertEqual(len(errors), 1)
+        self.assertIn("not listed by `agy models`", errors[0])
+        self.assertIn(repr(rec), errors[0])
+
+    def test_unlisted_model_does_not_suggest_another_unlisted_one(self):
+        # Plans differ: the recommended model may be missing from this account too.
+        agy = load_adapter("antigravity")
+        rec = agy.cap("inspector").recommended_model
+        errors, _ = validate_model(
+            agy, "gemini-9-gone", lambda _: FakeResult(0, "gemini-other\tO\n"), role="inspector"
+        )
+        self.assertNotIn(str(rec), errors[0])
+        self.assertIn("pick one", errors[0])
+
 
 class ConfigFileTests(unittest.TestCase):
     def test_dump_omits_model_when_none(self):

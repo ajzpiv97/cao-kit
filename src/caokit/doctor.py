@@ -7,7 +7,15 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .adapters import Runner, adapter_ids, default_runner, load_adapter
+from .adapters import (
+    AdapterError,
+    Runner,
+    adapter_ids,
+    default_runner,
+    list_models,
+    load_adapter,
+    unlisted_model,
+)
 from .config import Config, ConfigError, default_path, load_config
 from .launch import api_base
 from .roster import check_roster
@@ -234,6 +242,28 @@ def _check_roster(rep: Report, cfg: Config, path: Path) -> None:
         rep.add("ok", f"roster valid ({path})")
 
 
+def _check_models(rep: Report, cfg: Config, runner: Runner) -> None:
+    """Warn about configured models that their tool no longer lists.
+
+    Only a warning, because a tool may still run a model it stopped listing.
+
+    Args:
+        rep: Report to append to.
+        cfg: Loaded configuration.
+        runner: Command runner.
+    """
+    for tid in sorted({b.tool for b in cfg.roles.values() if b.model}):
+        try:
+            adapter = load_adapter(tid)
+            known = list_models(adapter, runner)
+        except AdapterError:
+            continue  # already reported by the tool or roster checks
+        for role, b in cfg.roles.items():
+            if known and b.tool == tid and b.model and b.model not in known:
+                text = unlisted_model(adapter, b.model, known, role)
+                rep.add("warn", f"roles.{role}: {text}")
+
+
 def run_doctor(
     config_path: Path | None = None,
     runner: Runner = default_runner,
@@ -270,6 +300,7 @@ def run_doctor(
     _check_tools(rep, used, runner, which)
     if cfg:
         _check_roster(rep, cfg, path)
+        _check_models(rep, cfg, runner)
     return rep
 
 

@@ -168,7 +168,7 @@ def add_role(
         except AdapterError:
             adapter = None  # unknown tool is already reported by the roster rules
         if adapter is not None:
-            bad, advice = validate_model(adapter, binding.model, runner)
+            bad, advice = validate_model(adapter, binding.model, runner, role)
             errors += [f"roles.{role}: {x}" for x in bad]
             warnings += [f"roles.{role}: {x}" for x in advice]
     if errors:
