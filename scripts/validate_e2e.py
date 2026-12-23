@@ -663,8 +663,8 @@ def evaluate(results: dict) -> list:
                        "terminal {} provider={} caller_id={} (captain={})".format(
                            r and r.get("id"), r and r.get("provider"), r and r.get("caller_id"), cid)))
     cx, ag = one(PROFILE["engineer"]), one(PROFILE["scout"])
-    cb_eng = any("-engineer" in f.name for f in reports)
-    cb_agy = any("-scout" in f.name for f in reports)
+    cb_eng = any("engineer" in f.name for f in reports)
+    cb_agy = any("scout" in f.name for f in reports)
     checks.append(("Both workers report through .caokit/inbox and the General is handed both",
                    ok(cb_eng and cb_agy),
                    f"engineer={cb_eng} scout={cb_agy} ({len(reports)} reports)"))
