@@ -15,7 +15,9 @@ concurrency:
 jobs:
   checks:
     name: Lint, types and tests
-    runs-on: macos-latest   # the only platform caokit supports
+    # caokit supports only macOS, but those runners are scarce and can leave a pull request
+    # waiting until it fails. So pull requests run on Linux and pushes to main on macOS.
+    runs-on: ${{ github.event_name == 'pull_request' && 'ubuntu-latest' || 'macos-latest' }}
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3   # no moving major tag after v7
@@ -27,10 +29,14 @@ jobs:
         run: uvx ruff format --check src tests
       - name: Types
         run: uvx mypy
-      # One job, so one macOS runner to wait for: they are scarce. Every version still runs,
-      # and a failure on one does not hide the others.
+      # One job, so one runner to wait for. Every version still runs, and a failure on one
+      # does not hide the others.
       - name: Unit tests on every Python requires-python allows
         run: |
+          # macOS temp folders are behind a symlink. Do the same on Linux, or the tests miss
+          # code that forgets to resolve a path.
+          mkdir "$RUNNER_TEMP/real" && ln -s "$RUNNER_TEMP/real" "$RUNNER_TEMP/link"
+          export TMPDIR="$RUNNER_TEMP/link"
           failed=""
           for v in 3.11 3.12 3.13 3.14 3.15; do
             echo "::group::Python $v"
