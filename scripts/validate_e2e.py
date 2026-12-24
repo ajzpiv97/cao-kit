@@ -62,8 +62,6 @@ ROSTER = {
 PROVIDER = {"claude": "claude_code", "antigravity": "antigravity_cli"}
 PROFILE = {role: profile_name(role, tool, PROJECT) for role, (tool, _m) in ROSTER.items()}
 EXPECTED = {PROFILE[role]: PROVIDER[tool] for role, (tool, _m) in ROSTER.items()}
-CAOKIT = [sys.executable, "-m", "caokit.cli"]
-CAOKIT_ENV = dict(os.environ, PYTHONPATH=str(KIT / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""))
 API = "http://{}:{}".format(
     os.environ.get("CAO_API_HOST", "127.0.0.1"), os.environ.get("CAO_API_PORT", "9889")
 )
@@ -95,6 +93,10 @@ DONE_STATES = {"idle", "completed"}
 TS = _dt.datetime.now().strftime("%Y%m%d-%H%M%S")
 RUN_DIR = Path(os.environ.get("RUN_DIR", str(KIT / "validation" / ("run-" + TS)))).resolve()
 REPO = RUN_DIR / "smoke-repo"
+# This checkout, installed in its own environment: the General's hook imports caokit from the
+# Python that ran `caokit install`, which PYTHONPATH alone does not provide.
+VENV = RUN_DIR / "venv"
+CAOKIT = [str(VENV / "bin" / "caokit")]
 EVID = RUN_DIR / "evidence"
 TERM_DIR = EVID / "terminals"
 
@@ -242,7 +244,7 @@ def ensure_server(results: dict) -> None:
 def install_profiles(results: dict) -> None:
     """Install the project's namespaced profiles with caokit, then confirm CAO lists them."""
     log("PHASE 3/6 install the project's CAO profiles (caokit install --project)")
-    rc, out = run(CAOKIT + ["install", "--project", str(REPO)], timeout=300, env=CAOKIT_ENV)
+    rc, out = run(CAOKIT + ["install", "--project", str(REPO)], timeout=300)
     write(EVID / "install-profiles.txt", out)
     if rc != 0:
         raise Fatal("caokit install failed (see evidence/install-profiles.txt)")
@@ -376,6 +378,15 @@ def git(*args, timeout=60):
     return run(["git", "-C", str(REPO)] + list(args), timeout=timeout)
 
 
+def install_caokit() -> None:
+    """Install this checkout into the run's own environment."""
+    for cmd in (["uv", "venv", "-q", "--python", sys.executable, str(VENV)],
+                ["uv", "pip", "install", "-q", "--python", str(VENV / "bin" / "python"), "-e", str(KIT)]):
+        rc, out = run(cmd, timeout=120)
+        if rc != 0:
+            raise Fatal(f"could not install caokit for the run: {out}")
+
+
 def company_snapshot() -> dict:
     """Hash every file under .caokit/. The scaffold's .gitignore hides these from git."""
     root = REPO / ".caokit"
@@ -396,7 +407,7 @@ def make_repo(results: dict) -> None:
     init = CAOKIT + ["init", str(REPO), "--name", PROJECT]
     for role, (tool, model) in ROSTER.items():
         init += ["--override", f"{role}={tool}:{model}"]
-    rc, out = run(init, timeout=60, env=CAOKIT_ENV)
+    rc, out = run(init, timeout=60)
     write(EVID / "init-project.txt", out)
     if rc != 0:
         raise Fatal("caokit init failed: " + out)
@@ -461,7 +472,7 @@ def launch_and_watch(results: dict) -> None:
     t0 = time.time()
     launch = CAOKIT + ["launch", str(REPO), "--headless", "--auto-approve",
                        "--prompt-file", str(REPO / ".caokit" / "prompts" / "first-run.md")]
-    rc, out = run(launch, timeout=900, cwd=str(KIT), env=CAOKIT_ENV)
+    rc, out = run(launch, timeout=900, cwd=str(KIT))
     write(EVID / "launch.txt", out)
     results["launch_script_rc"] = rc
     results["launch_script_seconds"] = round(time.time() - t0)
@@ -543,7 +554,7 @@ def launch_and_watch(results: dict) -> None:
                    "inspector handoff and the synthesis.")
             log(f"STALL {round(stalled_for / 60)}min with no progress -> sending ONE documented nudge (caokit send)")
             rc, out = run(CAOKIT + ["send", msg, "--repo", str(REPO)], timeout=660,
-                          cwd=str(KIT), env=CAOKIT_ENV)
+                          cwd=str(KIT))
             write(EVID / "nudge.txt", f"rc={rc}\n{out}")
             nudged = True
             results["nudged_at"] = now()
@@ -588,6 +599,10 @@ def evaluate(results: dict) -> list:
         except Exception:
             inbox = []
     senders = {m.get("sender_id") for m in inbox if isinstance(m, dict)}
+    # A Claude General gets its reports as files, not through CAO's inbox.
+    reports = sorted((REPO / ".caokit/inbox/read").glob("*.md"))
+    for f in reports:
+        write(EVID / "reports" / f.name, f.read_text(encoding="utf-8", errors="replace"))
 
     # Git: what changed since baseline?
     _, porcelain = git("status", "--porcelain", "--untracked-files=all", "--ignored")
@@ -608,7 +623,8 @@ def evaluate(results: dict) -> list:
     base = results.get("company_baseline") or {}
     now_files = company_snapshot()
     extra_company = [p for p, h in now_files.items()
-                     if p not in ALLOWED_WRITES and base.get(p) != h]
+                     if p not in ALLOWED_WRITES and base.get(p) != h
+                     and not p.startswith(".caokit/inbox/")]
     results["git_changed"] = changed
     results["git_commits_after_run"] = log_out.strip().splitlines()
 
@@ -647,11 +663,14 @@ def evaluate(results: dict) -> list:
                        "terminal {} provider={} caller_id={} (captain={})".format(
                            r and r.get("id"), r and r.get("provider"), r and r.get("caller_id"), cid)))
     cx, ag = one(PROFILE["engineer"]), one(PROFILE["scout"])
-    cb_eng = bool(cx and cx.get("id") in senders)
-    cb_agy = bool(ag and ag.get("id") in senders)
-    checks.append(("Both workers return callbacks to the General (CAO inbox)",
+    cb_eng = any("engineer" in f.name for f in reports)
+    cb_agy = any("scout" in f.name for f in reports)
+    checks.append(("Both workers report through .caokit/inbox and the General is handed both",
                    ok(cb_eng and cb_agy),
-                   f"engineer callback={cb_eng} agy callback={cb_agy} ({len(inbox)} inbox msgs)"))
+                   f"engineer={cb_eng} scout={cb_agy} ({len(reports)} reports)"))
+    pasted = [r and r.get("id") for r in (cx, ag) if r and r.get("id") in senders]
+    checks.append(("No worker report is pasted into the General's terminal",
+                   ok(not pasted), f"workers that used send_message: {pasted or 'none'}"))
     wa = art_info.get("engineer"), art_info.get("agy")
     checks.append(("Both worker artifacts exist and are non-empty",
                    ok(all(a and a["bytes"] > 0 for a in wa)),
@@ -774,6 +793,7 @@ def main() -> int:
     checks, fatal = [], ""
     try:
         preflight(results)
+        install_caokit()
         ensure_server(results)
         make_repo(results)
         install_profiles(results)

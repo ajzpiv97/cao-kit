@@ -12,6 +12,7 @@ from pathlib import Path
 
 from . import __version__, schedule, worktrees
 from .adapters import ROLES, AdapterError, adapter_ids, default_runner, load_adapter
+from .claude_agent import agents_dir, watches_inbox
 from .company import CompanyError, create_company, parse_binding, write_company
 from .config import (
     Binding,
@@ -22,6 +23,7 @@ from .config import (
     parse_mcp_servers,
 )
 from .doctor import format_report, run_doctor
+from .inbox import post
 from .init_project import InitError, init_project, write_roster
 from .install import (
     InstallError,
@@ -199,6 +201,7 @@ def cmd_install(a: argparse.Namespace) -> int:
         return 1
     if roster:
         print(f"Updated {roster}")
+        print("A running session keeps its old profiles: `caokit stop`, then `caokit launch`.")
     if legacy:
         print(f"Legacy profiles still installed: {', '.join(legacy)}")
         do = a.remove_legacy
@@ -507,20 +510,22 @@ def cmd_send(a: argparse.Namespace) -> int:
 def cmd_stop(a: argparse.Namespace) -> int:
     """Run ``caokit stop [repo]``: shut the project's session down (no confirmation prompt)."""
     try:
-        _, _, name = _session_of(a)
+        repo, general, name = _session_of(a)
     except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
     if a.worker:
-        return _stop_worker(session_id(name), a.worker)
+        watched = watches_inbox(general, agents_dir())
+        return _stop_worker(session_id(name), a.worker, repo if watched else None)
     return _run(build_stop_argv(session_id(name)))
 
 
-def _stop_worker(session: str, worker: str) -> int:
+def _stop_worker(session: str, worker: str, inbox_of: Path | None) -> int:
     """Stop one worker terminal of ``session`` through the CAO server; the session stays up.
 
     The General cannot do this while its handoff to that worker is still running, and
-    ``cao`` has no command for it. The General is told through its CAO inbox afterwards.
+    ``cao`` has no command for it. The General is told afterwards: through the report inbox of
+    the project ``inbox_of``, or through its CAO inbox when that is None.
     The first terminal of a session is its General, which
     is refused: ``caokit stop`` without ``--worker`` is the way to end the session.
     """
@@ -559,6 +564,10 @@ def _stop_worker(session: str, worker: str) -> int:
         "Do not wait for it or redispatch its task; say what state the task is in and ask the "
         "owner what to do next."
     )
+    if inbox_of:
+        post(inbox_of, "caokit-stopped-" + worker, note)
+        print("The General has been told; it reads the message when it is next idle.")
+        return 0
     told = _capture(
         [
             *["curl", "-s", "-m", "30", "-o", "/dev/null", "-w", "%{http_code}", "-X", "POST"],

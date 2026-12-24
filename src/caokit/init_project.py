@@ -18,7 +18,7 @@ if TYPE_CHECKING:  # typing-only: importlib.abc.Traversable is not importable at
 
 # Directories agents write into. Created even though git does not track empty
 # directories, because the whole of .caokit/ except contracts/ is ignored anyway.
-EMPTY_DIRS = ["artifacts", "decisions", "handoffs", "research", "reviews", "tasks"]
+EMPTY_DIRS = ["artifacts", "decisions", "handoffs", "inbox", "research", "reviews", "tasks"]
 
 
 class InitError(Exception):

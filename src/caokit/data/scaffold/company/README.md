@@ -11,6 +11,7 @@ research/    Research deliverables
 reviews/     Independent reviews
 decisions/   General syntheses and human decisions
 handoffs/    Intermediate cross-agent packets
+inbox/       Worker reports waiting for the General; delivered ones are in inbox/read/
 ```
 
 Commit useful artifacts and contracts to Git. Never store secrets here.

@@ -1,9 +1,10 @@
-"""Claude Code agent files, for roles that use the human's own Claude Code servers.
+"""Claude Code agent files, for the General and for roles that use the human's own servers.
 
 CAO normally starts Claude with ``--strict-mcp-config``, which hides every server the human
 added to Claude Code and every connector of their claude.ai account. A CAO profile with
 ``native_agent`` is started as ``claude --agent NAME`` instead, where those servers load. The
-agent file's ``tools`` is an allowlist, so the role can call only what is named there.
+agent file's ``tools`` is an allowlist, so the role can call only what is named there. The file
+can also carry a hook, which is how the General is told about reports (see ``inbox``).
 """
 
 import json
@@ -11,6 +12,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from .inbox import WAIT_SECONDS
 from .render import block_items, block_lines, split_frontmatter
 from .servers import claude_tool
 
@@ -74,7 +76,22 @@ def _server_list(lines: Sequence[str]) -> list[str]:
     return [("    " if line[base] == " " else "  - ") + line[base:] for line in used]
 
 
-def render_agent(profile: str, effort: str | None, servers: Sequence[str]) -> str:
+def _watch_hook(command: str) -> list[str]:
+    """Render the hook that runs ``command`` in the background after each turn."""
+    return [
+        "hooks:",
+        "  Stop:",
+        "    - hooks:",
+        "        - type: command",
+        f"          command: {json.dumps(command)}",
+        "          asyncRewake: true",
+        f"          timeout: {WAIT_SECONDS + 60}",
+    ]
+
+
+def render_agent(
+    profile: str, effort: str | None, servers: Sequence[str], watch: str | None = None
+) -> str:
     """Build the agent file that goes with a rendered CAO profile.
 
     The name, description, model, servers and instructions are taken from the profile, so the
@@ -84,6 +101,7 @@ def render_agent(profile: str, effort: str | None, servers: Sequence[str]) -> st
         profile: The profile text from ``render_profile``.
         effort: The role's reasoning effort, or None.
         servers: The chosen servers, each ``NAME`` or ``NAME/tool``.
+        watch: Command that waits for reports and wakes the role, or None for no hook.
 
     Returns:
         The agent file text.
@@ -98,7 +116,7 @@ def render_agent(profile: str, effort: str | None, servers: Sequence[str]) -> st
     fm, body = parts
     allowed = block_items(fm, "allowedTools")
     if not allowed:
-        raise ValueError("the role file has no `allowedTools:`, which `claude_servers` needs")
+        raise ValueError("the role file has no `allowedTools:`, which a Claude Code agent needs")
     out = ["---", MARKER]
     out += [line for line in fm if re.match(r"(name|description|model):", line)]
     if effort:
@@ -106,12 +124,20 @@ def render_agent(profile: str, effort: str | None, servers: Sequence[str]) -> st
     out += ["tools:", *(f"  - {json.dumps(t)}" for t in _tools(allowed, servers))]
     if own := _server_list(block_lines(fm, "mcpServers")):
         out += ["mcpServers:", *own]
+    if watch:
+        out += _watch_hook(watch)
     return "\n".join([*out, "---"]) + "\n" + body
 
 
 def is_ours(path: Path) -> bool:
     """Return True if ``path`` is an agent file caokit wrote."""
     return path.is_file() and MARKER in path.read_text(encoding="utf-8").split("\n")[:3]
+
+
+def watches_inbox(name: str, folder: Path) -> bool:
+    """Return True if the installed agent ``name`` has the hook that delivers reports."""
+    path = folder / (name + ".md")
+    return is_ours(path) and "\n          asyncRewake: true\n" in path.read_text(encoding="utf-8")
 
 
 def write_agent(name: str, text: str, folder: Path) -> Path:

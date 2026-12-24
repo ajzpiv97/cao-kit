@@ -11,6 +11,7 @@ from pathlib import Path
 from .adapters import ProcessResult, Runner, default_runner, load_adapter
 from .claude_agent import agents_dir, remove_agent, render_agent, write_agent
 from .config import Config
+from .inbox import reporting_section, watch_command
 from .render import profile_name, render_profile
 from .roster import check_roster
 
@@ -50,8 +51,17 @@ def cao_home() -> Path:
     return Path(env) if env else Path.home() / ".aws" / "cli-agent-orchestrator"
 
 
+def general_watches(cfg: Config) -> bool:
+    """Return True if the General can be woken by the report inbox, which only Claude can."""
+    b = cfg.roles.get("general")
+    return b is not None and load_adapter(b.tool).cao_provider == "claude_code"
+
+
 def render_all(cfg: Config) -> dict[str, str]:
     """Render every roster profile.
+
+    With a Claude General, every profile also gets a section on the report inbox. With another
+    tool nothing would read that inbox, so workers keep the ``send_message`` of their role file.
 
     Args:
         cfg: The company configuration.
@@ -61,6 +71,7 @@ def render_all(cfg: Config) -> dict[str, str]:
         ``<role>-<tool>``, or ``<project>_<role>-<tool>`` for a project-scoped config.
     """
     out = {}
+    watched = general_watches(cfg)
     for role, b in cfg.roles.items():
         name = profile_name(role, b.tool, cfg.project)
         out[name] = render_profile(
@@ -72,26 +83,29 @@ def render_all(cfg: Config) -> dict[str, str]:
             b.effort,
             b.mcp_servers,
             b.tools,
-            bool(b.claude_servers),
+            bool(b.claude_servers) or (watched and role == "general"),
         )
+        if watched:
+            out[name] += reporting_section(role)
     return out
 
 
 def render_agents(cfg: Config, profiles: dict[str, str]) -> dict[str, str]:
-    """Render the Claude Code agent file of every role with ``claude_servers``.
+    """Render the Claude Code agent file of a Claude General and of roles with ``claude_servers``.
 
     Args:
         cfg: The company configuration.
         profiles: The result of :func:`render_all` for it.
 
     Returns:
-        Mapping of profile name to agent file text; roles without the setting are absent.
+        Mapping of profile name to agent file text; other roles are absent.
     """
     out = {}
     for role, b in cfg.roles.items():
-        if b.claude_servers:
+        watch = watch_command() if role == "general" and general_watches(cfg) else None
+        if b.claude_servers or watch:
             name = profile_name(role, b.tool, cfg.project)
-            out[name] = render_agent(profiles[name], b.effort, b.claude_servers)
+            out[name] = render_agent(profiles[name], b.effort, b.claude_servers, watch)
     return out
 
 
@@ -227,7 +241,7 @@ def install_profiles(
                 res.failed.append(name)
                 continue
             if name not in agents:
-                remove_agent(name, agents_dir())  # left from when the role had claude_servers
+                remove_agent(name, agents_dir())  # left from when the role needed one
             out(f"  installed {name} (verified byte for byte)")
             res.installed.append(name)
     return res

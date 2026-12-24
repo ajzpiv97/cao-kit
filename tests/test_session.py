@@ -182,6 +182,14 @@ class SessionCliTests(unittest.TestCase):
         self.assertLess(seen.index(next(a for a in seen if "DELETE" in a)), seen.index(posts[0]))
         self.assertIn("General has been told", out.getvalue())
 
+    def test_stop_worker_uses_the_report_inbox_when_the_general_watches_it(self):
+        with mock.patch("caokit.cli.watches_inbox", return_value=True):
+            code, _, _, text = self.stop_worker("bbbb2222")
+        self.assertEqual(code, 0)
+        self.assertIn("General has been told", text)
+        note = next((self.repo / ".caokit" / "inbox").glob("*.md")).read_text()
+        self.assertIn("bbbb2222", note)
+
     def test_stop_worker_refuses_the_general_and_unknown_ids(self):
         code, deletes, _, text = self.stop_worker("aaaa1111")
         self.assertEqual((code, deletes), (1, []))
