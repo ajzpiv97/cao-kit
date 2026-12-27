@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from caokit import cli, worktrees
+from caokit.adapters import default_runner
 from caokit.config import ConfigError
 from caokit.project import (
     dump_overrides,
@@ -89,35 +90,212 @@ class RepoChecks(unittest.TestCase):
         self.assertTrue(errors)
 
 
-class ListTests(unittest.TestCase):
+class FolderCase(unittest.TestCase):
+    """A real repository with the folders CAO would have made in it."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.repo = make_repo(Path(self.tmp.name).resolve() / "r")
+        (self.repo / ".gitignore").write_text(".cao/\n.env*\nnode_modules/\n")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-q", "-m", "ignore")
 
-    def add_worktree(self, name):
+    def add_folder(self, name):
         path = self.repo / ".cao" / "worktrees" / name
         git(self.repo, "worktree", "add", "-q", "-b", f"cao/{name}", str(path))
         return path
 
-    def test_nothing_when_cao_made_no_branches(self):
-        git(self.repo, "branch", "feature")
-        self.assertEqual(worktrees.list_task_worktrees(self.repo), [])
+    def commit(self, path, name="work.txt"):
+        (path / name).write_text("x")
+        git(path, "add", "-A")
+        git(path, "commit", "-q", "-m", name)
 
-    def test_reports_unmerged_commits_dirty_checkout_and_orphan_branch(self):
-        a = self.add_worktree("aaaa1111")
-        (a / "new.txt").write_text("x")
-        git(a, "add", "-A")
-        git(a, "commit", "-q", "-m", "work")
-        b = self.add_worktree("bbbb2222")
-        (b / "a.txt").write_text("dirty")
-        c = self.add_worktree("cccc3333")
-        git(self.repo, "worktree", "remove", "--force", str(c))  # CAO removed it; branch stays
-        by = {w.branch: w for w in worktrees.list_task_worktrees(self.repo)}
-        self.assertEqual(sorted(by), ["cao/aaaa1111", "cao/bbbb2222", "cao/cccc3333"])
-        self.assertEqual((by["cao/aaaa1111"].ahead, by["cao/aaaa1111"].dirty), (1, False))
-        self.assertEqual((by["cao/bbbb2222"].ahead, by["cao/bbbb2222"].dirty), (0, True))
-        self.assertIsNone(by["cao/cccc3333"].path)
+    def cao_deletes(self, name):
+        """Run the two commands of CAO 2.5.4's ``remove_worktree``, which ignores failures."""
+        path = self.repo / ".cao" / "worktrees" / name
+        for argv in (["worktree", "remove", "--force", str(path)], ["branch", "-d", f"cao/{name}"]):
+            subprocess.run(["git", "-C", str(self.repo), *argv], capture_output=True, check=False)
+
+    def folder(self, name):
+        return next(f for f in worktrees.list_folders(self.repo) if f.id == name)
+
+
+class ListTests(FolderCase):
+    def test_nothing_when_cao_made_nothing(self):
+        git(self.repo, "branch", "feature")
+        self.assertEqual(worktrees.list_folders(self.repo), [])
+        self.assertEqual(worktrees.list_branches(self.repo), [])
+
+    def test_a_folder_that_is_not_a_repository_has_no_folders(self):
+        self.assertEqual(worktrees.list_folders(Path(self.tmp.name)), [])
+
+    def test_unsaved_files_are_named_even_when_the_user_hides_untracked_ones(self):
+        a = self.add_folder("aaaa1111")
+        git(self.repo, "config", "status.showUntrackedFiles", "no")
+        (a / "a.txt").unlink()
+        (a / "sub").mkdir()
+        (a / "sub" / "new one.txt").write_text("n")
+        (a / "sub" / "two.txt").write_text("n")
+        self.assertEqual(
+            sorted(self.folder("aaaa1111").unsaved), ["a.txt", "sub/new one.txt", "sub/two.txt"]
+        )
+
+    def test_a_staged_rename_is_one_unsaved_file(self):
+        a = self.add_folder("aaaa1111")
+        git(a, "mv", "a.txt", "b.txt")
+        self.assertEqual(self.folder("aaaa1111").unsaved, ("b.txt",))
+
+    def test_env_files_are_found_and_ignored_folders_are_named_once(self):
+        a = self.add_folder("aaaa1111")
+        (a / "node_modules" / "x").mkdir(parents=True)
+        (a / "node_modules" / "x" / "f").write_text("1")
+        (a / "app").mkdir()
+        (a / "app" / ".env.local").write_text("S=1")
+        f = self.folder("aaaa1111")
+        self.assertEqual((f.unsaved, f.env_files), ((), ("app/.env.local",)))
+        self.assertEqual(sorted(f.ignored), ["app/.env.local", "node_modules/"])
+
+    def test_a_folder_git_does_not_know_is_broken_not_clean(self):
+        stray = self.repo / ".cao" / "worktrees" / "dddd4444"
+        stray.mkdir(parents=True)
+        (stray / "x").write_text("x")
+        self.assertFalse(self.folder("dddd4444").readable)
+
+    def test_commits_that_are_on_no_branch_are_noticed(self):
+        a = self.add_folder("aaaa1111")
+        self.assertFalse(self.folder("aaaa1111").loose)
+        git(a, "checkout", "-q", "--detach")
+        self.commit(a)
+        self.assertTrue(self.folder("aaaa1111").loose)
+
+    def test_branches_count_unmerged_commits(self):
+        self.commit(self.add_folder("aaaa1111"))
+        self.add_folder("bbbb2222")
+        by = {b.name: b.ahead for b in worktrees.list_branches(self.repo)}
+        self.assertEqual(by, {"cao/aaaa1111": 1, "cao/bbbb2222": 0})
+
+
+class ProtectTests(FolderCase):
+    def fill(self, path):
+        """Leave every kind of unsaved file in ``path`` and return what should survive."""
+        (path / "a.txt").write_text("changed")
+        (path / "new.txt").write_text("new")
+        (path / "staged.txt").write_text("staged")
+        git(path, "add", "staged.txt")
+        (path / ".env.local").write_text("S=1")
+        (path / "node_modules").mkdir()
+        (path / "node_modules" / "f").write_text("dep")
+        return self.contents(path)
+
+    def contents(self, path):
+        files = (p for p in path.rglob("*") if p.is_file() and p.name != ".git")
+        return {str(p.relative_to(path)): p.read_text() for p in files}
+
+    def test_without_protection_cao_deletes_the_work(self):
+        # The bug: keeps the next test honest about what CAO's commands really do.
+        a = self.add_folder("aaaa1111")
+        self.fill(a)
+        self.cao_deletes("aaaa1111")
+        self.assertFalse(a.exists())
+
+    def test_every_file_survives_caos_own_delete_commands(self):
+        a = self.add_folder("aaaa1111")
+        self.commit(a)
+        before = self.fill(a)
+        worktrees.protect(self.repo)
+        self.cao_deletes("aaaa1111")
+        worktrees.release(self.repo, {"aaaa1111"})
+        self.assertEqual(self.contents(a), before)
+        self.assertEqual(self.folder("aaaa1111").branch, "cao/aaaa1111")  # still known
+        self.assertEqual(git(a, "diff", "--cached", "--name-only").split(), ["staged.txt"])
+
+    def test_a_replacement_worker_can_take_over_the_branch(self):
+        self.commit(self.add_folder("aaaa1111"))
+        worktrees.protect(self.repo)
+        new = self.add_folder("bbbb2222")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(new, "checkout", "-q", "cao/aaaa1111")
+        worktrees.release(self.repo, {"aaaa1111"})
+        git(new, "checkout", "-q", "cao/aaaa1111")
+        self.assertTrue((new / "work.txt").exists())
+
+    def test_the_branch_a_replacement_worked_on_is_remembered(self):
+        self.commit(self.add_folder("aaaa1111"))
+        git(self.repo, "worktree", "remove", str(self.repo / ".cao/worktrees/aaaa1111"))
+        git(self.add_folder("bbbb2222"), "checkout", "-q", "cao/aaaa1111")
+        worktrees.protect(self.repo)
+        worktrees.release(self.repo, {"bbbb2222"})
+        self.assertEqual(self.folder("bbbb2222").branch, "cao/aaaa1111")
+
+    def test_release_works_in_the_middle_of_a_merge(self):
+        a = self.add_folder("aaaa1111")
+        (a / "a.txt").write_text("theirs")
+        git(a, "commit", "-qam", "theirs")
+        (self.repo / "a.txt").write_text("ours")
+        git(self.repo, "commit", "-qam", "ours")
+        with self.assertRaises(subprocess.CalledProcessError):
+            git(a, "merge", "main")
+        conflict = (a / "a.txt").read_text()
+        worktrees.protect(self.repo)
+        worktrees.release(self.repo, {"aaaa1111"})
+        self.assertIn("<<<<<<<", conflict)
+        self.assertEqual((a / "a.txt").read_text(), conflict)
+        git(self.repo, "checkout", "-q", "cao/aaaa1111")  # the branch is free
+
+    def test_release_leaves_other_folders_on_their_branch(self):
+        self.add_folder("aaaa1111")
+        b = self.add_folder("bbbb2222")
+        worktrees.protect(self.repo)
+        worktrees.release(self.repo, {"aaaa1111"})
+        self.assertEqual(git(b, "branch", "--show-current").strip(), "cao/bbbb2222")
+
+    def test_protecting_twice_is_fine_and_a_humans_own_lock_is_left_alone(self):
+        a = self.add_folder("aaaa1111")
+        git(self.repo, "worktree", "lock", "--reason", "mine", str(a))
+        self.add_folder("bbbb2222")
+        worktrees.protect(self.repo)
+        worktrees.protect(self.repo)
+        worktrees.release(self.repo, {"aaaa1111", "bbbb2222"})
+        self.assertEqual(self.folder("aaaa1111").lock, "mine")
+        self.assertEqual(git(a, "branch", "--show-current").strip(), "cao/aaaa1111")
+
+    def test_an_earlier_lock_follows_the_worker_to_its_new_branch(self):
+        a = self.add_folder("aaaa1111")
+        worktrees.protect(self.repo)
+        git(a, "checkout", "-q", "-b", "other")
+        worktrees.protect(self.repo)
+        worktrees.release(self.repo, {"aaaa1111"})
+        self.assertEqual(self.folder("aaaa1111").branch, "other")
+        git(self.repo, "checkout", "-q", "other")
+
+    def test_only_the_named_folder_is_protected(self):
+        self.add_folder("aaaa1111")
+        self.add_folder("bbbb2222")
+        worktrees.protect(self.repo, {"bbbb2222"})
+        self.assertIsNone(self.folder("aaaa1111").lock)
+        self.assertIsNotNone(self.folder("bbbb2222").lock)
+
+    def test_a_lock_git_refuses_is_an_error_that_names_the_folder(self):
+        self.add_folder("aaaa1111")
+
+        def runner(argv):
+            if "lock" in argv:
+                return subprocess.CompletedProcess(argv, 128, "", "fatal: disk full")
+            return default_runner(argv)
+
+        with self.assertRaisesRegex(worktrees.ProtectError, "(?s)aaaa1111.*disk full"):
+            worktrees.protect(self.repo, runner=runner)
+
+    def test_git_that_cannot_list_folders_is_an_error_when_there_are_some(self):
+        self.add_folder("aaaa1111")
+
+        def broken(argv):
+            raise FileNotFoundError("git")
+
+        with self.assertRaises(worktrees.ProtectError):
+            worktrees.protect(self.repo, runner=broken)
+        worktrees.protect(Path(self.tmp.name), runner=broken)  # nothing there to lose
 
 
 class RoleTextTests(unittest.TestCase):
@@ -195,10 +373,12 @@ class CliTests(unittest.TestCase):
         (path / "f.txt").write_text("x")
         git(path, "add", "-A")
         git(path, "commit", "-q", "-m", "w")
-        code, out, _ = self.run_cli("worktrees", str(self.repo))
+        with mock.patch("caokit.cli.is_running", return_value=True):
+            code, out, _ = self.run_cli("worktrees", str(self.repo))
+        self.assertIn("everything committed; agent running", out)
         self.assertEqual(code, 0)
         self.assertIn("worktrees: on", out)
-        self.assertIn("cao/dead0001: 1 unmerged commit(s)", out)
+        self.assertIn("cao/dead0001  1 unmerged commit\n", out)
         self.assertIn("git merge", out)
 
     def test_launch_refuses_when_worktrees_are_on_but_the_repo_is_unusable(self):

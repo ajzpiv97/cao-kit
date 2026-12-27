@@ -8,11 +8,13 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-from . import __version__, schedule, worktrees
+from . import __version__, cleanup, schedule, worktrees
 from .adapters import ROLES, AdapterError, adapter_ids, default_runner, load_adapter
 from .claude_agent import agents_dir, watches_inbox
+from .cleanup import count, losses
 from .company import CompanyError, create_company, parse_binding, write_company
 from .config import (
     Binding,
@@ -23,7 +25,7 @@ from .config import (
     parse_mcp_servers,
 )
 from .doctor import format_report, run_doctor
-from .inbox import post
+from .inbox import INBOX, post
 from .init_project import InitError, init_project, write_roster
 from .install import (
     InstallError,
@@ -65,6 +67,7 @@ from .render import profile_name
 from .reset import ResetError, plan, run_reset
 from .roles import RoleError, add_role, list_roles, remove_role
 from .roster import check_roster
+from .sessions import is_running
 from .tasks import (
     TaskError,
     archive_finished,
@@ -426,6 +429,107 @@ def _session_of(a: argparse.Namespace) -> tuple[Path, str, str]:
     return repo, general, session_name(repo, cfg.project)
 
 
+@dataclass
+class _Launch:
+    """A checked request to start a project's General."""
+
+    repo: Path
+    general: str
+    name: str
+    prompt: str | None
+
+
+def _check_launch(a: argparse.Namespace) -> _Launch:
+    """Check everything a launch needs, without starting anything.
+
+    Raises:
+        ConfigError: If the user-level or project config is invalid.
+        ValueError: If the project or prompt file is unusable.
+        OSError: If the prompt file cannot be read.
+    """
+    repo, general, name = _session_of(a)
+    if not repo.is_dir():
+        raise ValueError(f"project directory does not exist: {repo}")
+    if worktrees_enabled(repo):
+        errors, warnings = worktrees.problems(repo)
+        if errors:
+            raise ValueError("worktrees are on but unusable:\n  " + "\n  ".join(errors))
+        for w in warnings:
+            print(f"warning: {w}", file=sys.stderr)
+    prompt = None
+    if a.prompt_file:
+        prompt = Path(a.prompt_file).read_text(encoding="utf-8")
+        if not prompt.strip():
+            raise ValueError(f"prompt file is empty: {a.prompt_file}")
+    return _Launch(repo, general, name, prompt)
+
+
+def _folder_line(f: worktrees.Folder) -> str:
+    """Return one line on a folder: its ID, its branch and what is not committed."""
+    state = "; ".join(losses(f)) or "everything committed"
+    return f"  {f.id}  {f.branch or 'no branch'}  {state}"
+
+
+_KEPT_NOTE = "caokit-kept-folders"
+
+
+def _announce_unsaved(req: _Launch) -> None:
+    """Tell the human and the General which stopped workers left unsaved work.
+
+    The General reads it with its first message, or in the report inbox if there is none.
+    """
+    for old in (req.repo / INBOX).glob(f"*-{_KEPT_NOTE}.md"):
+        old.unlink(missing_ok=True)  # an earlier launch's list that nobody read
+    unsaved = [f for f in worktrees.list_folders(req.repo) if f.unsaved and not is_running(f.id)]
+    if not unsaved:
+        return
+    lines = "\n".join(_folder_line(f) for f in unsaved)
+    verb = "has" if len(unsaved) == 1 else "have"
+    print(f"{count(len(unsaved), 'kept folder')} {verb} UNSAVED work:\n{lines}")
+    note = (
+        "From caokit: these worker folders were kept from an earlier session and hold unsaved "
+        "work. Their workers are gone.\n"
+        + "\n".join(f"{_folder_line(f)}  {f.path}" for f in unsaved)
+        + "\nAsk the human before you continue one, then follow `Continuing a kept folder` in your "
+        "instructions."
+    )
+    if req.prompt is not None:
+        req.prompt += "\n\n" + note
+    elif watches_inbox(req.general, agents_dir()):
+        post(req.repo, _KEPT_NOTE, note)
+    else:
+        print("Tell the General about it, or see `caokit worktrees`.")
+        return
+    print("The General gets this list too. Ask it to continue the work, or see `caokit worktrees`.")
+
+
+def _start(req: _Launch, a: argparse.Namespace) -> int:
+    """Start the General of a checked request and return the exit code."""
+    _announce_unsaved(req)
+    argv = build_launch_argv(
+        req.repo,
+        req.general,
+        req.name,
+        prompt=req.prompt,
+        headless=a.headless,
+        auto_approve=a.auto_approve,
+        wait=not a.no_wait,
+    )
+    if not a.headless:
+        return _run(argv)  # attaches to tmux, so it needs the terminal
+    code, out = _run_tee(argv)
+    if "was not delivered" in out:
+        # cao exits 0 here: the General's CLI opened on a menu (a login, trust or feature
+        # prompt) and the launch prompt never reached it.
+        print(
+            "error: the General is waiting on an interactive prompt, so the launch prompt "
+            f"was not delivered.\n{_how_to_answer(session_id(req.name))}",
+            file=sys.stderr,
+        )
+        return code or 1
+    return code
+
+
 def cmd_launch(a: argparse.Namespace) -> int:
     """Run ``caokit launch [repo]``: start the project's General in a CAO session.
 
@@ -436,43 +540,31 @@ def cmd_launch(a: argparse.Namespace) -> int:
         The exit code of ``cao launch``, or 1 if the project or prompt file is unusable.
     """
     try:
-        repo, general, name = _session_of(a)
-        if worktrees_enabled(repo):
-            errors, warnings = worktrees.problems(repo)
-            if errors:
-                raise ValueError("worktrees are on but unusable:\n  " + "\n  ".join(errors))
-            for w in warnings:
-                print(f"warning: {w}", file=sys.stderr)
-        prompt = None
-        if a.prompt_file:
-            prompt = Path(a.prompt_file).read_text(encoding="utf-8")
-            if not prompt.strip():
-                raise ValueError(f"prompt file is empty: {a.prompt_file}")
-        argv = build_launch_argv(
-            repo,
-            general,
-            name,
-            prompt=prompt,
-            headless=a.headless,
-            auto_approve=a.auto_approve,
-            wait=not a.no_wait,
-        )
+        return _start(_check_launch(a), a)
     except (ConfigError, ValueError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    if not a.headless:
-        return _run(argv)  # attaches to tmux, so it needs the terminal
-    code, out = _run_tee(argv)
-    if "was not delivered" in out:
-        # cao exits 0 here: the General's CLI opened on a menu (a login, trust or feature
-        # prompt) and the launch prompt never reached it.
-        print(
-            "error: the General is waiting on an interactive prompt, so the launch prompt "
-            f"was not delivered.\n{_how_to_answer(session_id(name))}",
-            file=sys.stderr,
-        )
-        return code or 1
-    return code
+
+
+def cmd_restart(a: argparse.Namespace) -> int:
+    """Run ``caokit restart [repo]``: stop the session, then start a new General.
+
+    The launch is checked first, so a typo in it does not cost a running session.
+    """
+    try:
+        req = _check_launch(a)
+        code = _stop_session(req.repo, session_id(req.name), a.dry_run)
+        if a.dry_run:
+            print("Then a new General would start.")
+            return code
+        if code != 0:
+            print("error: the session did not stop, so nothing was started.", file=sys.stderr)
+            return code
+        print("Starting a new General...")
+        return _start(req, a)
+    except (ConfigError, ValueError, OSError) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
 
 
 def cmd_status(a: argparse.Namespace) -> int:
@@ -508,7 +600,7 @@ def cmd_send(a: argparse.Namespace) -> int:
 
 
 def cmd_stop(a: argparse.Namespace) -> int:
-    """Run ``caokit stop [repo]``: shut the project's session down (no confirmation prompt)."""
+    """Run ``caokit stop [repo]``: stop the project's agents and keep their folders."""
     try:
         repo, general, name = _session_of(a)
     except ConfigError as e:
@@ -516,24 +608,68 @@ def cmd_stop(a: argparse.Namespace) -> int:
         return 1
     if a.worker:
         watched = watches_inbox(general, agents_dir())
-        return _stop_worker(session_id(name), a.worker, repo if watched else None)
-    return _run(build_stop_argv(session_id(name)))
+        return _stop_worker(repo, session_id(name), a.worker, watched, a.dry_run)
+    return _stop_session(repo, session_id(name), a.dry_run)
 
 
-def _stop_worker(session: str, worker: str, inbox_of: Path | None) -> int:
+def _terminals(session: str) -> list[str] | None:
+    """Return the terminal IDs of ``session``, the General first; None without an answer."""
+    out = _capture(["curl", "-s", "-m", "10", f"{api_base()}/sessions/{session}/terminals"])[1]
+    try:
+        return [str(t["id"]) for t in json.loads(out)]
+    except (ValueError, TypeError, KeyError):
+        return None
+
+
+def _print_kept(repo: Path, verb: str) -> bool:
+    """List the workers' folders after ``verb``; return True if one has unsaved files."""
+    folders = worktrees.list_folders(repo)
+    if folders:
+        print(f"{verb} {count(len(folders), 'folder')}:")
+        print("\n".join(_folder_line(f) for f in folders))
+    return any(f.unsaved for f in folders)
+
+
+def _stop_session(repo: Path, session: str, dry_run: bool) -> int:
+    """Stop every agent of ``session`` and keep every folder; return the exit code."""
+    ids = _terminals(session)
+    agents = "the session" if ids is None else count(len(ids), "agent")
+    if dry_run:
+        print(f"Would stop {agents}.")
+        _print_kept(repo, "Would keep")
+        print("Dry run: nothing was stopped or changed.")
+        return 0
+    try:
+        worktrees.protect(repo)
+    except worktrees.ProtectError as e:
+        print(f"error: nothing was stopped: {e}", file=sys.stderr)
+        return 1
+    print(f"Stopping {agents}. This can take a few minutes.\nEvery worker folder stays as it is.")
+    code = _run(build_stop_argv(session))
+    if code != 0:
+        # CAO may still be working on it, so the folders stay protected.
+        print("The session may still be running. No folder was deleted.", file=sys.stderr)
+        return code
+    worktrees.release(repo, ids or [])
+    print("Stopped.")
+    if _print_kept(repo, "Kept"):
+        print("Unsaved means not committed. The files are in .cao/worktrees/<id>.")
+    print("See folders with `caokit worktrees`. Delete finished ones with `caokit cleanup`.")
+    return 0
+
+
+def _stop_worker(repo: Path, session: str, worker: str, watched: bool, dry_run: bool) -> int:
     """Stop one worker terminal of ``session`` through the CAO server; the session stays up.
 
     The General cannot do this while its handoff to that worker is still running, and
-    ``cao`` has no command for it. The General is told afterwards: through the report inbox of
-    the project ``inbox_of``, or through its CAO inbox when that is None.
+    ``cao`` has no command for it. The General is told afterwards: through the project's report
+    inbox if it is ``watched``, or else through its CAO inbox.
     The first terminal of a session is its General, which
     is refused: ``caokit stop`` without ``--worker`` is the way to end the session.
     """
     base = api_base()
-    out = _capture(["curl", "-s", "-m", "5", f"{base}/sessions/{session}/terminals"])[1]
-    try:
-        ids = [str(t["id"]) for t in json.loads(out)]
-    except (ValueError, TypeError, KeyError):
+    ids = _terminals(session)
+    if ids is None:
         print(
             f"error: could not list the terminals of {session}. Is the session running "
             "(`caokit status`) and the server up (`caokit server`)?",
@@ -551,21 +687,39 @@ def _stop_worker(session: str, worker: str, inbox_of: Path | None) -> int:
     if worker not in ids:
         print(f"error: no worker {worker} in {session}. Workers: {workers}", file=sys.stderr)
         return 1
+    folder = next(iter(worktrees.list_folders(repo, {worker})), None)
+    state = (
+        f"{folder.path} ({'; '.join(losses(folder)) or 'everything committed'})" if folder else ""
+    )
+    if dry_run:
+        print(
+            f"Would stop worker {worker}." + (f"\nWould keep its folder: {state}" if folder else "")
+        )
+        print("Dry run: nothing was stopped or changed.")
+        return 0
+    try:
+        worktrees.protect(repo, {worker})
+    except worktrees.ProtectError as e:
+        print(f"error: nothing was stopped: {e}", file=sys.stderr)
+        return 1
     argv = ["curl", "-s", "-m", "60", "-o", "/dev/null", "-w", "%{http_code}", "-X", "DELETE"]
     http = _capture([*argv, f"{base}/terminals/{worker}"])[1].strip()
     if http != "200":
         print(f"error: the CAO server answered {http or 'nothing'} to the stop", file=sys.stderr)
         return 1
+    worktrees.release(repo, {worker})
     print(f"Stopped worker {worker}. The session and the General are still running.")
+    if folder:
+        print(f"Its folder was kept: {state}")
     # The General's handoff to this worker keeps waiting, so say what happened. An inbox
     # message is delivered as soon as the General is idle; `cao session send` would be refused.
     note = (
         f"The owner stopped worker {worker} with `caokit stop --worker`. It will not report. "
         "Do not wait for it or redispatch its task; say what state the task is in and ask the "
-        "owner what to do next."
+        "owner what to do next." + (f" Its folder was kept: {state}." if folder else "")
     )
-    if inbox_of:
-        post(inbox_of, "caokit-stopped-" + worker, note)
+    if watched:
+        post(repo, "caokit-stopped-" + worker, note)
         print("The General has been told; it reads the message when it is next idle.")
         return 0
     told = _capture(
@@ -801,9 +955,9 @@ def _mcp_use(a: argparse.Namespace, repo: Path | None, scope: str) -> int:
 
 
 def cmd_worktrees(a: argparse.Namespace) -> int:
-    """Run ``caokit worktrees [repo]``: show the branches and checkouts CAO made for tasks.
+    """Run ``caokit worktrees [repo]``: show the folders and branches of workers.
 
-    Nothing is removed: a branch with unmerged commits is work the human has not merged yet.
+    Nothing is changed: ``caokit cleanup`` deletes what is finished.
     """
     repo = Path(a.repo).resolve()
     try:
@@ -812,17 +966,90 @@ def cmd_worktrees(a: argparse.Namespace) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 1
     print(f"worktrees: {'on' if on else 'off'}")
-    found = worktrees.list_task_worktrees(repo)
-    if not found:
-        print("No cao/* branches.")
-    for w in found:
-        state = f"{w.ahead} unmerged commit(s)" if w.ahead else "nothing to merge"
-        where = f"checkout {w.path}" if w.path else "checkout removed"
-        flag = ", UNCOMMITTED changes (lost when its terminal is deleted)" if w.dirty else ""
-        print(f"  {w.branch}: {state}; {where}{flag}")
-    if any(w.ahead for w in found):
-        print("Merge a branch yourself (`git merge cao/<id>`), then `git branch -d cao/<id>`.")
+    folders, branches = worktrees.list_folders(repo), worktrees.list_branches(repo)
+    print("Folders in .cao/worktrees:" if folders else "No worker folders.")
+    for f in folders:
+        print(_folder_line(f) + ("; agent running" if is_running(f.id) else ""))
+    print("Branches:" if branches else "No cao/* branches.")
+    for b in branches:
+        unmerged = "cannot tell if merged" if b.ahead is None else count(b.ahead, "unmerged commit")
+        print(f"  {b.name}  {'nothing to merge' if b.ahead == 0 else unmerged}")
+    if any(b.ahead for b in branches):
+        print("Merge a branch yourself: `git merge cao/<id>`.")
+    if folders or branches:
+        print("`caokit cleanup --dry-run` shows what can be deleted.")
     return 0
+
+
+def _size(path: Path) -> str:
+    """Return the size of a folder like ``3.3 GB``, or an empty string if ``du`` fails."""
+    code, out = _capture(["du", "-sk", str(path)])
+    kb = out.split("\t")[0]
+    if code != 0 or not kb.isdigit():
+        return ""
+    size = float(kb)
+    for unit in ("KB", "MB"):
+        if size < 1000:
+            return f"{size:.0f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
+
+
+def _print_cleanup(repo: Path, plan: cleanup.Plan) -> None:
+    """Print what a cleanup deletes and what it keeps."""
+    sizes = {f.id: _size(f.path) for f in worktrees.list_folders(repo)}
+    print("Would delete:" if plan.folders or plan.branches else "Nothing to delete.")
+    for f in plan.folders:
+        lost = "; ".join(losses(f)) or "everything committed"
+        shown = ", ".join(f.ignored[:5]) + (", ..." if len(f.ignored) > 5 else "")
+        extra = f"; with git-ignored {shown}" if shown else ""
+        print(f"  folder {f.id}  {sizes.get(f.id) or 'size unknown'}  {lost}{extra}")
+    for name in plan.branches:
+        print(f"  branch {name}  already merged")
+    if plan.kept:
+        print("Would keep:")
+    for name, why in plan.kept:
+        size = sizes.get(name.removeprefix("folder "), "")
+        print(f"  {name}  {why}" + (f" ({size})" if size else ""))
+
+
+def cmd_cleanup(a: argparse.Namespace) -> int:
+    """Run ``caokit cleanup [repo]``: delete the folders and branches of finished workers.
+
+    Args:
+        a: Parsed arguments (``repo``, ``dry_run``, ``yes``, ``only``, ``discard``).
+
+    Returns:
+        0 on success or if nothing was deleted by choice, 1 if something could not be deleted,
+        2 for a wrong use of the options.
+    """
+    repo = Path(a.repo).resolve()
+    if a.discard and not a.only:
+        print("error: --discard needs --only ID, so you name what to lose", file=sys.stderr)
+        return 2
+    try:
+        plan = cleanup.plan_cleanup(repo, a.only, a.discard)
+    except cleanup.CleanupError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    _print_cleanup(repo, plan)
+    if a.dry_run:
+        print("Dry run: nothing was deleted.")
+        return 0
+    if not plan.folders and not plan.branches:
+        return 0
+    if not a.yes:
+        if not sys.stdin.isatty():
+            print("Nothing was deleted: nobody can answer here. Use --yes to delete.")
+            return 0
+        if input("Delete these? [y/N] ").strip().lower() not in ("y", "yes"):
+            print("Nothing was deleted.")
+            return 0
+    deleted, failed = cleanup.apply_cleanup(repo, plan, a.only, a.discard)
+    print(f"Deleted {count(len(deleted), 'item')}.")
+    for name, why in failed:
+        print(f"error: kept {name}: {why}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 def cmd_server(a: argparse.Namespace) -> int:
@@ -1038,21 +1265,39 @@ def main(argv: Sequence[str] | None = None) -> int:
     tk.add_argument("--at", default=schedule.DEFAULT_TIME, help="schedule: time of day, HH:MM")
     tk.set_defaults(fn=cmd_tasks)
     lc = sub.add_parser("launch", help="start the project's General in a CAO session")
-    lc.add_argument("repo", nargs="?", default=".")
-    lc.add_argument("--prompt-file", metavar="FILE", help="send this file as the first message")
-    lc.add_argument("--headless", action="store_true", help="start detached")
-    lc.add_argument("--auto-approve", action="store_true", help="skip CAO's launch confirmation")
-    lc.add_argument(
-        "--async",
-        dest="no_wait",
-        action="store_true",
-        help="with --headless and --prompt-file: return once the prompt is delivered "
-        "instead of waiting up to 300s for the reply",
-    )
     lc.set_defaults(fn=cmd_launch)
-    wt = sub.add_parser("worktrees", help="list the task branches and worktrees CAO created")
+    rt = sub.add_parser("restart", help="stop the project's session, then launch it again")
+    rt.add_argument("--dry-run", action="store_true", help="show what would happen and stop there")
+    rt.set_defaults(fn=cmd_restart)
+    for q in (lc, rt):
+        q.add_argument("repo", nargs="?", default=".")
+        q.add_argument("--prompt-file", metavar="FILE", help="send this file as the first message")
+        q.add_argument("--headless", action="store_true", help="start detached")
+        q.add_argument("--auto-approve", action="store_true", help="skip CAO's launch confirmation")
+        q.add_argument(
+            "--async",
+            dest="no_wait",
+            action="store_true",
+            help="with --headless and --prompt-file: return once the prompt is delivered "
+            "instead of waiting up to 300s for the reply",
+        )
+    wt = sub.add_parser("worktrees", help="list the workers' folders and branches")
     wt.add_argument("repo", nargs="?", default=".")
     wt.set_defaults(fn=cmd_worktrees)
+    cl = sub.add_parser("cleanup", help="delete the folders and branches of finished workers")
+    cl.add_argument("repo", nargs="?", default=".")
+    how = cl.add_mutually_exclusive_group()
+    how.add_argument("--dry-run", action="store_true", help="show the list and delete nothing")
+    how.add_argument("--yes", action="store_true", help="delete without asking")
+    cl.add_argument(
+        "--only", action="append", default=[], metavar="ID", help="only this worker (repeatable)"
+    )
+    cl.add_argument(
+        "--discard",
+        action="store_true",
+        help="with --only: delete the folder even if it has unsaved work or .env files",
+    )
+    cl.set_defaults(fn=cmd_cleanup)
     st = sub.add_parser("status", help="show sessions and this project's workers")
     st.add_argument("repo", nargs="?", default=".")
     st.set_defaults(fn=cmd_status)
@@ -1061,13 +1306,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     sd.add_argument("--repo", default=".")
     sd.add_argument("--timeout", type=int, default=600)
     sd.set_defaults(fn=cmd_send)
-    sp = sub.add_parser("stop", help="shut the project's session down")
+    sp = sub.add_parser("stop", help="stop the project's agents; their folders stay")
     sp.add_argument("repo", nargs="?", default=".")
     sp.add_argument(
         "--worker",
         metavar="ID",
         help="stop only this worker (ID from `caokit status`); the session stays up",
     )
+    sp.add_argument("--dry-run", action="store_true", help="show what would happen and stop there")
     sp.set_defaults(fn=cmd_stop)
     rs = sub.add_parser("reset", help="back up CAO state, then reinstall CAO and the profiles")
     rs.add_argument("--yes", action="store_true", help="do it (default is a dry run)")

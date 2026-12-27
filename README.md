@@ -324,8 +324,9 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async` |
 | `caokit status [REPO]` | Show sessions and workers |
 | `caokit send MESSAGE [--repo REPO] [--timeout S]` | Message the General (waits up to 600 s by default) |
-| `caokit stop [REPO]` | Shut the session down |
-| `caokit stop [REPO] --worker ID` | Stop one worker (ID from `caokit status`); the session and the General stay up, and the General is told. A worktree worker's uncommitted changes are discarded, its commits are kept |
+| `caokit stop [REPO] [--dry-run]` | Stop every agent of the session. Worker folders stay as they are, uncommitted files included |
+| `caokit stop [REPO] --worker ID` | Stop one worker (ID from `caokit status`); the session and the General stay up, and the General is told. The worker's folder stays |
+| `caokit restart [REPO] [--dry-run]` | `caokit stop`, then `caokit launch` with the same options. Deletes nothing |
 
 **Tasks and worktrees**
 
@@ -336,7 +337,8 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | `caokit tasks policy [REPO] [--keep-archived-days N] [--worktrees on\|off]` | Set how long a project keeps archived tasks, and whether each task gets its own worktree |
 | `caokit tasks prune [REPO] [--days N] [--yes]` | Delete archived tasks older than the policy |
 | `caokit tasks schedule [REPO] [--install\|--remove] [--at HH:MM]` | Print, add or remove the daily cron entry that archives and prunes |
-| `caokit worktrees [REPO]` | List the `cao/*` task branches and checkouts, with unmerged commits |
+| `caokit worktrees [REPO]` | List the workers' folders and `cao/*` branches, with unsaved files and unmerged commits |
+| `caokit cleanup [REPO] [--dry-run\|--yes] [--only ID [--discard]]` | Delete the [folders and branches of finished workers](#cleaning-up) |
 
 ## Configuration
 
@@ -430,29 +432,48 @@ uses the absolute path to `caokit`. On macOS cron may need Full Disk Access to r
 ```bash
 caokit tasks policy /path/to/repo --worktrees on   # needs a git repo root with a commit
 caokit install                                     # reinstall profiles so the roles carry the rules
-caokit worktrees /path/to/repo                     # list the task branches CAO left behind
+caokit worktrees /path/to/repo                     # list the workers' folders and branches
+caokit cleanup --dry-run /path/to/repo             # show which of them are finished
 ```
 
 With it on, the General dispatches each source-changing engineer through CAO's `use_worktree`: a private checkout at
 `<repo>/.cao/worktrees/<terminal-id>` on branch `cao/<terminal-id>`, cut from HEAD. What to know:
 
-- The engineer **commits on its own branch** (the only git write any worker may do, and only there). CAO deletes the
-  checkout, with anything uncommitted, when the terminal is deleted; a committed branch survives.
+- The engineer **commits on its own branch** (the only git write any worker may do, and only there).
+- **Stopping an agent stops only the agent.** By itself, CAO force-deletes a worker's folder with everything uncommitted
+  in it. With a Claude General, caokit locks the folder (`git worktree lock`) as soon as the worker is assigned, so it
+  stays whoever closes the worker. `caokit stop` and `caokit restart` lock every folder first, with any General. The next `caokit launch` lists folders with unsaved work and tells the General.
+- **Not covered:** with a General on another tool than Claude, the folder is still deleted when an agent closes
+  the worker, or on `cao shutdown`.
 - The General keeps the engineer's terminal until the task is accepted or cancelled, and sends rework to the same
   terminal, so one task is one worktree.
 - The inspector reviews and re-runs the validation commands inside that checkout (`cd <worktree> && ...`).
-- **You merge**: `git merge cao/<id>`, then `git branch -d cao/<id>`. The next `caokit tasks` accepts
-  the task, or tell the General you merged. caokit never merges or deletes branches.
+- **You merge**: `git merge cao/<id>`. The next `caokit tasks` accepts the task, or tell the General you merged. caokit
+  never merges, and deletes a branch only in `caokit cleanup`.
 - **What `caokit tasks` accepts:** a `REVIEW_READY` task whose recorded commit was reviewed clean (or whose plan
   skipped review) and is either in your default branch or was the head of a merged pull request from its `cao/<id>`
   branch. Squash and rebase merges are only seen through the pull request, which needs `gh` signed in and an
   `origin` on GitHub. Any other merged task is reported and left for the General.
 - A new worktree starts from the last commit, so uncommitted changes in your main checkout are not in it.
 - `.caokit/` is git-ignored, so agents read and write it at the project root, not in the checkout.
-- **Git-ignored files are not in the checkout** (`node_modules`, `.venv`, `.env`, build caches), and CAO deletes them
-  with it. Have the task's authorised commands start with your install step (`npm ci`, `pnpm install --frozen-lockfile`,
+- **Git-ignored files are not in the checkout** (`node_modules`, `.venv`, `.env`, build caches). Have the task's authorised commands start with your install step (`npm ci`, `pnpm install --frozen-lockfile`,
   `uv sync`); pnpm and uv share a global store, so that is cheap. Do not symlink the main `node_modules` in: parallel
   engineers would write into one shared tree. CAO has no setup hook, so caokit does not run the install for you yet.
+
+### Cleaning up
+
+Kept folders add up, so run `caokit cleanup` now and then. It lists what it would delete and asks first; `--dry-run`
+only lists, `--yes` does not ask.
+
+| Leftover | What happens |
+|---|---|
+| Folder with everything committed | Deleted, with its git-ignored files such as `node_modules` |
+| Branch merged into your current branch | Deleted |
+| Folder with unsaved files or a `.env*` file | Kept, unless you name it: `caokit cleanup --only ID --discard` |
+| Folder git cannot read | Kept, unless you name it the same way |
+| Folder with another worktree inside it | Always kept, until the inner one is gone |
+| Branch with unmerged commits | Always kept. A squash-merged branch looks unmerged to git, so delete it yourself. All are kept while no branch is checked out |
+| Anything of a running worker, or a folder you locked | Always kept |
 
 ## Safety model
 

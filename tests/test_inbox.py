@@ -138,7 +138,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(list(agents), ["general-claude"])
         front = agents["general-claude"].split("\n---\n", 1)[0]
         self.assertIn(
-            "\nhooks:\n  Stop:\n    - hooks:\n        - type: command\n"
+            "\n  Stop:\n    - hooks:\n        - type: command\n"
             f"          command: {json.dumps(watch_command())}\n          asyncRewake: true\n",
             front,
         )

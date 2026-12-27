@@ -61,6 +61,8 @@ class ResetTests(unittest.TestCase):
         self.assertIn(["uv", "tool", "install", "cli-agent-orchestrator==2.5.4"], calls)
         self.assertIn(["tmux", "kill-session", "-t", "cao-pj"], calls)
         self.assertNotIn(["tmux", "kill-session", "-t", "mine"], calls)
+        # `cao shutdown` deletes the workers' folders with their uncommitted work.
+        self.assertFalse([c for c in calls if c[:2] == ["cao", "shutdown"]])
 
     def test_failed_install_stops_before_profiles_and_names_the_backup(self):
         installed = []
