@@ -26,7 +26,7 @@ from .config import (
 )
 from .doctor import format_report, run_doctor
 from .inbox import INBOX, post
-from .init_project import InitError, init_project, write_roster
+from .init_project import InitError, init_project, reset_team, write_roster
 from .install import (
     InstallError,
     cao_home,
@@ -505,6 +505,9 @@ def _announce_unsaved(req: _Launch) -> None:
 
 def _start(req: _Launch, a: argparse.Namespace) -> int:
     """Start the General of a checked request and return the exit code."""
+    sessions = _capture(["tmux", "list-sessions", "-F", "#{session_name}"])[1].splitlines()
+    if session_id(req.name) not in sessions and (previous := reset_team(req.repo)):
+        print(f"New session, so TEAM.md starts empty. The last one is in .caokit/{previous.name}.")
     _announce_unsaved(req)
     argv = build_launch_argv(
         req.repo,

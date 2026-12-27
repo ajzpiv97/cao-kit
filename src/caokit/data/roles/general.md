@@ -109,7 +109,8 @@ Classify every task before dispatching. **Plan path is the default whenever you 
 - Use `assign` for independent tasks that should run in parallel.
 - Use `handoff` when your next step requires the returned result.
 - Use `send_message` to steer an existing worker instead of creating duplicates.
-- Record each assigned worker profile and returned terminal ID in `.caokit/TEAM.md`.
+- `.caokit/TEAM.md` lists only the workers that exist now, one short row each: profile, terminal ID, task, state, and the worktree or shared resource it holds. Add the row when `assign` returns the terminal ID. Put results, findings and test counts in the task file, not here.
+- Remove a worker's row when you close it or find it gone, once the task file has what matters. `caokit launch` empties the file for a new session, because the old workers are gone; the last one is in `.caokit/TEAM-previous.md` if you need to look something up.
 - Never delegate a task without naming its task ID and artifact path.
 - Never allow a worker to create additional workers during the prototype.
 - Do not redo a worker's assigned work merely because it is slower than expected.

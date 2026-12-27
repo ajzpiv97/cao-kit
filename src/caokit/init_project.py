@@ -183,6 +183,25 @@ def _ignores_whole_company(text: str) -> bool:
     )
 
 
+def reset_team(repo: Path) -> Path | None:
+    """Empty ``TEAM.md`` for a new session, whose General has no workers yet.
+
+    Args:
+        repo: Project root.
+
+    Returns:
+        Where the last session's file was moved to, or None if there was nothing in it to keep.
+    """
+    team = Path(repo) / ".caokit" / "TEAM.md"
+    empty = (resources.files("caokit") / "data" / "scaffold" / "company" / "TEAM.md").read_bytes()
+    if not team.exists() or team.read_bytes() == empty:
+        return None
+    previous = team.with_name("TEAM-previous.md")
+    team.replace(previous)
+    team.write_bytes(empty)
+    return previous
+
+
 def init_project(
     repo: Path,
     cfg: Config,

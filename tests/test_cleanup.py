@@ -41,6 +41,7 @@ class CompanyCase(FolderCase):
         self.calls: list[list[str]] = []
         self.shutdown_code = 0
         self.delete_status = "200"
+        self.tmux_sessions = ""
         for target in ("cli", "cleanup", "guard"):
             patcher = mock.patch(f"caokit.{target}.is_running", side_effect=self.is_running)
             patcher.start()
@@ -75,7 +76,7 @@ class CompanyCase(FolderCase):
         if argv[0] == "curl":
             ids = [self.GENERAL, *sorted(self.running)] if self.running else []
             return 0, json.dumps([{"id": i} for i in ids])
-        return 0, ""
+        return 0, self.tmux_sessions if argv[:2] == ["tmux", "list-sessions"] else ""
 
     def run_cli(self, *argv, answer=None):
         out, err = io.StringIO(), io.StringIO()
@@ -218,6 +219,49 @@ class LaunchNoticeTests(CompanyCase):
         (self.worker("bbbb2222") / "new.txt").write_text("x")
         _, out, _ = self.run_cli("launch", str(self.repo))
         self.assertNotIn("UNSAVED", out)
+
+
+class TeamFileTests(CompanyCase):
+    """``TEAM.md`` lists the workers of one session, so a new session starts without rows."""
+
+    OLD = "# Active Team\n\n| `engineer-claude` | claude | `aaaa1111` | TASK-0009 |\n"
+
+    def setUp(self):
+        super().setUp()
+        self.team = self.repo / ".caokit" / "TEAM.md"
+        self.previous = self.repo / ".caokit" / "TEAM-previous.md"
+        self.team.write_text(self.OLD)
+
+    def test_a_new_session_starts_with_an_empty_team_and_keeps_the_last_one(self):
+        for command in ("launch", "restart"):
+            self.team.write_text(self.OLD)
+            _, out, _ = self.run_cli(command, str(self.repo))
+            self.assertNotIn("aaaa1111", self.team.read_text(), command)
+            self.assertIn("| Profile |", self.team.read_text(), command)
+            self.assertEqual(self.previous.read_text(), self.OLD, command)
+            self.assertIn("TEAM-previous.md", out, command)
+
+    def test_an_unused_team_file_does_not_replace_the_last_one(self):
+        self.run_cli("launch", str(self.repo))
+        _, out, _ = self.run_cli("launch", str(self.repo))
+        self.assertEqual(self.previous.read_text(), self.OLD)
+        self.assertNotIn("TEAM", out)
+
+    def test_the_team_of_a_running_session_is_left_alone(self):
+        self.tmux_sessions = "mine\ncao-pj\n"
+        self.run_cli("launch", str(self.repo))
+        self.assertEqual(self.team.read_text(), self.OLD)
+
+    def test_nothing_changes_on_a_dry_run_or_a_failed_stop(self):
+        self.run_cli("restart", str(self.repo), "--dry-run")
+        self.shutdown_code = 1
+        self.run_cli("restart", str(self.repo))
+        self.assertEqual(self.team.read_text(), self.OLD)
+
+    def test_a_project_without_the_file_can_launch(self):
+        self.team.unlink()
+        code, _, _ = self.run_cli("launch", str(self.repo))
+        self.assertEqual((code, self.previous.exists()), (0, False))
 
 
 class DryRunTests(CompanyCase):

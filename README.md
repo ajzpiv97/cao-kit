@@ -321,7 +321,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | Command | Purpose |
 |---|---|
 | `caokit server` | Run `cao-server` (tmux backend) in the foreground |
-| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async` |
+| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`. A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md` |
 | `caokit status [REPO]` | Show sessions and workers |
 | `caokit send MESSAGE [--repo REPO] [--timeout S]` | Message the General (waits up to 600 s by default) |
 | `caokit stop [REPO] [--dry-run]` | Stop every agent of the session. Worker folders stay as they are, uncommitted files included |
