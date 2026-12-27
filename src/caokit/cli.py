@@ -68,6 +68,7 @@ from .reset import ResetError, plan, run_reset
 from .roles import RoleError, add_role, list_roles, remove_role
 from .roster import check_roster
 from .sessions import is_running
+from .tasklist import write_list
 from .tasks import (
     TaskError,
     archive_finished,
@@ -321,9 +322,9 @@ def cmd_tasks(a: argparse.Namespace) -> int:
             print(f"{verb} {len(done)} finished task(s).")
             for t in done:
                 print(f"  {t.id} ({t.state})")
+            _list_in_passing(repo)
             return 0
-        _accept_in_passing(repo)
-        _archive_in_passing(repo)
+        _bring_tasks_up_to_date(repo)
         print(format_tasks(with_blockers(load_tasks(repo)), show_all=a.all))
     except (TaskError, ConfigError, schedule.ScheduleError, ValueError) as e:
         print(f"error: {e}", file=sys.stderr)
@@ -365,6 +366,29 @@ def _archive_in_passing(repo: Path) -> None:
         return
     if done:
         print("Archived " + ", ".join(t.id for t in done) + ".", file=sys.stderr)
+
+
+def _list_in_passing(repo: Path) -> None:
+    """Write ``TASKS.md``. A failure stops nothing: the next write catches up.
+
+    Raises:
+        TaskError: The project has no tasks folder.
+    """
+    try:
+        write_list(repo)
+    except OSError as e:
+        print(f"warning: could not write .caokit/TASKS.md: {e}", file=sys.stderr)
+
+
+def _bring_tasks_up_to_date(repo: Path) -> None:
+    """Accept merged tasks, archive finished ones and list the open ones in ``TASKS.md``.
+
+    Raises:
+        TaskError: The project has no tasks folder.
+    """
+    _accept_in_passing(repo)
+    _archive_in_passing(repo)
+    _list_in_passing(repo)
 
 
 def _run(argv: Sequence[str]) -> int:
@@ -503,11 +527,28 @@ def _announce_unsaved(req: _Launch) -> None:
     print("The General gets this list too. Ask it to continue the work, or see `caokit worktrees`.")
 
 
+_LONG_NOTES = 10_000  # bytes, about 2,500 tokens
+
+
+def _prepare_notes(req: _Launch) -> None:
+    """Bring the files the General starts from up to date, before it reads them."""
+    if (req.repo / ".caokit" / "tasks").is_dir():
+        _bring_tasks_up_to_date(req.repo)
+    notes = req.repo / ".caokit" / "BACKLOG.md"
+    size = notes.stat().st_size if notes.is_file() else 0
+    if size > _LONG_NOTES:
+        print(
+            f"BACKLOG.md is long ({size // 1000} KB), and the General reads it at the start. "
+            "Ask it to move old notes to another file."
+        )
+
+
 def _start(req: _Launch, a: argparse.Namespace) -> int:
     """Start the General of a checked request and return the exit code."""
     sessions = _capture(["tmux", "list-sessions", "-F", "#{session_name}"])[1].splitlines()
     if session_id(req.name) not in sessions and (previous := reset_team(req.repo)):
         print(f"New session, so TEAM.md starts empty. The last one is in .caokit/{previous.name}.")
+    _prepare_notes(req)
     _announce_unsaved(req)
     argv = build_launch_argv(
         req.repo,

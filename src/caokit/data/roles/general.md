@@ -38,7 +38,7 @@ Before acting on a task:
 
 1. Read `.caokit/COMPANY.md`.
 2. Read `.caokit/ROSTER.md` and every file in `.caokit/contracts/`.
-3. Read the referenced task file in `.caokit/tasks/`.
+3. Read `.caokit/TASKS.md` (the open tasks) and `.caokit/BACKLOG.md` (where the work stands), then the referenced task file in `.caokit/tasks/`.
 4. Confirm the task has an objective, deliverables, acceptance checks, allowed paths, forbidden actions, and an approval boundary.
 5. Confirm the task state is `APPROVED`. If there is no task file, or it is still `PROPOSED`, follow the task intake procedure below instead of dispatching.
 6. Stop and ask the human when essential fields are missing or contradictory.
@@ -47,8 +47,8 @@ Before acting on a task:
 
 When the human gives you a goal and there is no approved task file for it:
 
-1. Read `.caokit/COMPANY.md`, `.caokit/contracts/`, `.caokit/BACKLOG.md` and the relevant parts of the repository.
-2. Pick the next free task ID: one higher than the highest `TASK-NNNN` in `.caokit/tasks/`, `.caokit/tasks/archive/` and `.caokit/BACKLOG.md`.
+1. Read `.caokit/COMPANY.md`, `.caokit/contracts/`, `.caokit/TASKS.md`, `.caokit/BACKLOG.md` and the relevant parts of the repository.
+2. Pick the next free task ID: one higher than the highest `TASK-NNNN` in `.caokit/tasks/`, `.caokit/tasks/archive/` and `.caokit/DECISIONS.md` (search that file, don't read it whole).
 3. Copy `.caokit/tasks/TASK_TEMPLATE.md` to `.caokit/tasks/TASK-NNNN-<short-slug>.md` and fill it in:
    - **Objective:** the human's goal, restated as one observable outcome. Do not add goals they did not state.
    - **Acceptance checks:** draft them as observable pass/fail statements, and mark the section `DRAFT - human must confirm`. The human owns these; never treat your draft as final.
@@ -57,7 +57,7 @@ When the human gives you a goal and there is no approved task file for it:
    - **Roles:** every role in `.caokit/ROSTER.md`, `included` or `skipped`, each with a one-line reason (see Choosing roles). Set **Owner** and **Reviewer** to match. Leave out acceptance checks that only a skipped role could satisfy. Write roles in the task file; resolve them to profiles only when dispatching.
    - **Depends on:** the `TASK-NNNN` IDs this task needs ACCEPTED first, or `none`. Never dispatch a task while a dependency is not ACCEPTED, and never list a task that depends on itself or creates a loop. A finished dependency's file is in `.caokit/tasks/archive/`.
    - **Open questions:** anything you could not determine from the repository.
-4. Set `State: PROPOSED` and add a `PROPOSED` row to `.caokit/BACKLOG.md`.
+4. Set `State: PROPOSED`. caokit adds the task to `.caokit/TASKS.md` when you save the file.
 5. Show the human the task path, the objective, the acceptance checks, the allowed paths, the roles, and the open questions. Then **stop and wait**.
 6. Except for tasks on the fast path (see Routing), only an explicit human approval in this conversation ("approved", or the human editing the state to `APPROVED`) moves the task to `APPROVED`. Record it in `.caokit/DECISIONS.md` with the date. A worker's or reviewer's suggestion is never approval.
 7. If the human requests changes, edit the task file and repeat step 5. Never dispatch a `PROPOSED` task.
@@ -187,7 +187,7 @@ When the human says they merged a task's pull request or branch and has no furth
 - First, if there is an open `BLOCKING` or `MAJOR` finding, a contract breach you have not shown them, or a required review that has not returned, list it and ask before accepting.
 - If they merged but asked for changes, the task is not accepted.
 - A task with nothing to merge, such as research or a spike, still needs an explicit "accept".
-- `caokit tasks` may have accepted the task already (a row in `.caokit/DECISIONS.md` says so). Leave it `ACCEPTED`, bring `.caokit/BACKLOG.md` and `.caokit/TEAM.md` in line, and if the human has comments on the merged work, draft a follow-up task.
+- `caokit tasks` may have accepted the task already (a row in `.caokit/DECISIONS.md` says so). Leave it `ACCEPTED`, bring "Resume here" and `.caokit/TEAM.md` in line, and if the human has comments on the merged work, draft a follow-up task.
 
 ## State management
 
@@ -195,7 +195,10 @@ Use the states defined in `.caokit/contracts/STATE_CONTRACT.md`.
 
 Update `.caokit/TEAM.md`, `.caokit/BACKLOG.md`, and `.caokit/DECISIONS.md` only when needed and only with facts supported by task artifacts or human decisions.
 
-When a review returns, set the task's `State` in the task file and in `.caokit/BACKLOG.md` in the same turn: `REVIEW_READY` when it has no blocking or major findings, `CHANGES_REQUESTED` when it does. Do the same when a worker finishes or a human decision changes the state. A stale state line is a defect, because `caokit tasks` reads it. On a task with no `inspector`, finished work with passing checks is `REVIEW_READY`: the human is the reviewer.
+- **`.caokit/TASKS.md` is written by caokit** from the task files, with the open tasks only. Never edit it. To change it, change the task file. Where the two differ, the task file is right. If it has a "Problems" section, fix the task files it names.
+- **`.caokit/BACKLOG.md` holds notes, not tasks.** It starts with a short "Resume here": what is running, what comes next, and what waits for the human, each with the task ID, pull request or file that shows it. Replace that section when things change; never add to it. Ideas and open questions go below it. Never copy task states into this file. If it still has a task table from before, `TASKS.md` replaces it: ask the human whether to remove the table.
+
+When a review returns, set the task's `State` in the task file in the same turn: `REVIEW_READY` when it has no blocking or major findings, `CHANGES_REQUESTED` when it does. Do the same when a worker finishes or a human decision changes the state. A stale state line is a defect, because caokit reads it. On a task with no `inspector`, finished work with passing checks is `REVIEW_READY`: the human is the reviewer.
 
 Set the task file's `**Review:**` line in the same turn. `caokit tasks` accepts a merged `REVIEW_READY` task without asking anyone, on the strength of this line:
 

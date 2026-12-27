@@ -264,10 +264,10 @@ args = ["-y", "some-notes-server"]
 5. **Acceptance procedure.** The General diffs every reported command against the allowlist and flags
    extras as a **contract breach**. It never accepts silently.
 6. **Accept.** Only you move a task to `ACCEPTED`: say "accept", or merge the work and tell the
-   General you merged. In [worktree mode](#worktrees-one-per-task), `caokit tasks` also sees the merge
-   itself. Checks that had not passed are recorded as waived, and a task with a serious finding or a
+   General you merged. In [worktree mode](#worktrees-one-per-task), `caokit launch` and `caokit tasks` also
+   see the merge themselves. Checks that had not passed are recorded as waived, and a task with a serious finding or a
    required review still open is never accepted without asking you. There is nothing
-   to tidy up: the next `caokit tasks` archives the finished task file.
+   to tidy up: the next `caokit launch` or `caokit tasks` archives the finished task file.
 
 Task files are the audit trail. Contracts live in `.caokit/contracts/` and are tracked by git; the
 rest of `.caokit/` is git-ignored.
@@ -321,7 +321,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | Command | Purpose |
 |---|---|
 | `caokit server` | Run `cao-server` (tmux backend) in the foreground |
-| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`. A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md` |
+| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`. A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md`. Also does what `caokit tasks` does, without the listing |
 | `caokit status [REPO]` | Show sessions and workers |
 | `caokit send MESSAGE [--repo REPO] [--timeout S]` | Message the General (waits up to 600 s by default) |
 | `caokit stop [REPO] [--dry-run]` | Stop every agent of the session. Worker folders stay as they are, uncommitted files included |
@@ -332,7 +332,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 
 | Command | Purpose |
 |---|---|
-| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones). Also accepts merged tasks and archives finished task files |
+| `caokit tasks [list] [REPO]` | Open tasks and what blocks them (`--all` includes finished ones). Also accepts merged tasks, archives finished task files and writes `.caokit/TASKS.md` |
 | `caokit tasks archive [REPO] [--delete]` | Move `ACCEPTED`, `CANCELLED` and `FAILED` tasks to `.caokit/tasks/archive/`; `--delete` removes them instead |
 | `caokit tasks policy [REPO] [--keep-archived-days N] [--worktrees on\|off]` | Set how long a project keeps archived tasks, and whether each task gets its own worktree |
 | `caokit tasks prune [REPO] [--days N] [--yes]` | Delete archived tasks older than the policy |
@@ -411,7 +411,11 @@ effort = "high"
 
 ### Keeping and pruning finished tasks
 
-`caokit tasks` moves finished tasks out of the active folder whenever it lists tasks, and stamps the
+`.caokit/TASKS.md` lists the open tasks. caokit writes it from the task files, so nobody has to keep it up to date: at every
+`caokit launch`, `caokit restart` and `caokit tasks`, and through a hook each time a Claude General saves a file. A task
+file without a valid state is named under "Problems" instead of being left out. `BACKLOG.md` is for the General's notes.
+
+`caokit launch` and `caokit tasks` move finished tasks out of the active folder and stamp the
 archive date (`caokit tasks archive` does only that, without a listing).
 Archived tasks are kept until the project's policy says otherwise:
 

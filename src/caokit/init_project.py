@@ -12,6 +12,7 @@ from .gitignore import BEGIN, merge_gitignore
 from .project import PROJECT_FILE, Overrides, dump_overrides, legacy_hint
 from .render import load_role, profile_name, role_description
 from .stack import Suggestion, suggest_validation
+from .tasklist import write_list
 
 if TYPE_CHECKING:  # typing-only: importlib.abc.Traversable is not importable at runtime on 3.14+
     from importlib.abc import Traversable
@@ -254,6 +255,7 @@ def init_project(
         res.created.append(".caokit/" + rel)
     for d in EMPTY_DIRS:
         (company / d).mkdir(parents=True, exist_ok=True)
+    write_list(repo)
     if overrides is not None:
         project_file.write_text(dump_overrides(overrides), encoding="utf-8")
         res.created.append(str(PROJECT_FILE))

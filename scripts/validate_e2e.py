@@ -86,6 +86,7 @@ ART = {
 ALLOWED_WRITES = {
     ".caokit/TEAM.md",
     ".caokit/BACKLOG.md",
+    ".caokit/TASKS.md",  # written by caokit's hook
     *ART.values(),
 }
 DONE_STATES = {"idle", "completed"}
