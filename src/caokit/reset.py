@@ -39,7 +39,7 @@ class ResetResult:
 def plan(version: str, cao_home: Path) -> list[str]:
     """Return the steps a reset would perform, in order, for display."""
     return [
-        "stop all CAO sessions, the cao-server process and cao-* tmux sessions",
+        "stop the cao-server process and all cao-* tmux sessions; worker folders stay",
         f"move {cao_home} into the backup folder",
         "remove CAO entries from the Antigravity MCP config (a copy is kept in the backup)",
         f"uv tool uninstall {CAO_PKG}, then uv tool install {CAO_PKG}=={version}",
@@ -157,7 +157,7 @@ def _reset_steps(
         except (OSError, subprocess.TimeoutExpired):  # tool missing or hung: nothing to stop
             return None
 
-    best_effort(["cao", "shutdown", "--all"])  # the server may already be down
+    # Not `cao shutdown`: it deletes the workers' folders with their uncommitted work.
     for pid in _cao_server_pids(runner):
         best_effort(["kill", pid])
     listed = best_effort(["tmux", "list-sessions", "-F", "#{session_name}"])

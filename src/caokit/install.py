@@ -11,6 +11,7 @@ from pathlib import Path
 from .adapters import ProcessResult, Runner, default_runner, load_adapter
 from .claude_agent import agents_dir, remove_agent, render_agent, write_agent
 from .config import Config
+from .guard import guard_command
 from .inbox import reporting_section, watch_command
 from .render import profile_name, render_profile
 from .roster import check_roster
@@ -102,10 +103,11 @@ def render_agents(cfg: Config, profiles: dict[str, str]) -> dict[str, str]:
     """
     out = {}
     for role, b in cfg.roles.items():
-        watch = watch_command() if role == "general" and general_watches(cfg) else None
-        if b.claude_servers or watch:
+        hooked = role == "general" and general_watches(cfg)
+        if b.claude_servers or hooked:
             name = profile_name(role, b.tool, cfg.project)
-            out[name] = render_agent(profiles[name], b.effort, b.claude_servers, watch)
+            hooks = (watch_command(), guard_command()) if hooked else (None, None)
+            out[name] = render_agent(profiles[name], b.effort, b.claude_servers, *hooks)
     return out
 
 

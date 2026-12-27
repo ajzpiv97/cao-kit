@@ -120,14 +120,23 @@ Applies only when `.caokit/caokit.toml` contains `worktrees = true` under `[task
 
 Each source-changing task gets its own git worktree (a private checkout and branch), so parallel engineers cannot overwrite each other and the main checkout stays untouched until the human merges.
 
-- Dispatch the `engineer` with `use_worktree=true`. Never set it for the `scout` or the `inspector`.
-- CAO deletes the checkout when you call `delete_terminal` on that terminal and discards anything not committed. The engineer commits its work on its own branch (see the Engineer role), so a committed result survives. **Do not call `delete_terminal` on an engineer until its artifact records a commit hash**, and keep the terminal until the task is `ACCEPTED`, `CANCELLED` or `FAILED`.
+- Dispatch the `engineer` with `assign` and `use_worktree=true`, never with `handoff`: CAO deletes a handoff's folder as soon as it ends. Never set `use_worktree` for the `scout` or the `inspector`.
+- Closing a worker stops the agent only. caokit keeps its folder, with everything in it, until the human runs `caokit cleanup`. Without a Claude General, CAO deletes the folder instead, and anything not committed is lost. So the engineer still commits its work on its own branch (see the Engineer role). **Do not call `delete_terminal` on an engineer until its artifact records a commit hash**, and keep the terminal until the task is `ACCEPTED`, `CANCELLED` or `FAILED`.
 - The worktree is `<project root>/.cao/worktrees/<engineer terminal ID>` on branch `cao/<engineer terminal ID>`, cut from the repo's HEAD when the terminal is created. Record both in `.caokit/TEAM.md` and the task file as soon as you have the terminal ID. In the task file, put the branch on the `**Branch:**` line, and after each engineer callback put the artifact's commit hash on the `**Commit:**` line (add the lines under `**State:**` if the file lacks them). `caokit tasks` reads them to see your human's merge.
 - **Rework goes to the same engineer terminal** with `send_message`, never to a new engineer: a new worktree would start from HEAD without the first pass. The engineer makes a new commit on the same branch.
 - The `.caokit/` folder is git-ignored, so it does not exist inside a worktree. Always give workers absolute paths under the project root for the task file, artifacts and reviews.
 - The `inspector` runs in the project root, not in the worktree (CAO does not let you set its directory by default). Put the exact commands for it in the task's "Authorised validation commands", each as `cd <worktree path> && <command>`, so it tests the engineer's code. Also list `cd <worktree path> && git diff <base commit> HEAD` and `git log --oneline -5`, where the base commit is the one in the engineer's artifact.
 - The engineer's `git add -A` and `git commit` are the only state-changing git commands any worker may run, and only in its own worktree. Add them to the engineer's authorised list in the task file, together with the read-only `git rev-parse HEAD` (base commit, then commit hash), `git status --short`, `git diff`, `git log --oneline -5`, `git show --stat HEAD` and `git branch --show-current`. Do not flag any of these as a contract breach.
-- When the review is clean, or the work is done on a task with no `inspector`, tell the human the branch name, that merging it is theirs (`git merge cao/<id>`, then `git branch -d cao/<id>`), and that their merge counts as acceptance. You have no shell and must not merge. `caokit worktrees` lists the branches that still hold unmerged work.
+- When the review is clean, or the work is done on a task with no `inspector`, tell the human the branch name, that merging it is theirs (`git merge cao/<id>`), and that their merge counts as acceptance. You have no shell and must not merge. `caokit worktrees` lists the branches that still hold unmerged work, and `caokit cleanup` deletes the finished ones.
+
+### Continuing a kept folder
+
+At launch, caokit may tell you about kept folders with unsaved work from an earlier session. Their workers are gone. Ask the human whether to continue each one; never drop it silently. To continue one:
+
+1. Dispatch a new `engineer` with `assign` and `use_worktree=true`. It gets its own new folder.
+2. Add a line to the task file, under `**Branch:**`: `**Continue from:** <kept folder path>, branch <branch>`. Keep `**Branch:**` on that same branch, not on the new worker's `cao/<id>`.
+3. Tell the engineer to follow "Continuing a kept folder" in its instructions before anything else, and add its commands to the authorised list.
+4. When the work is committed, tell the human that the old folder can go: `caokit cleanup --only <id> --discard`. Never delete it yourself.
 
 ## Workspace policy
 

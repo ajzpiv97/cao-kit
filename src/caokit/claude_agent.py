@@ -4,7 +4,8 @@ CAO normally starts Claude with ``--strict-mcp-config``, which hides every serve
 added to Claude Code and every connector of their claude.ai account. A CAO profile with
 ``native_agent`` is started as ``claude --agent NAME`` instead, where those servers load. The
 agent file's ``tools`` is an allowlist, so the role can call only what is named there. The file
-can also carry a hook, which is how the General is told about reports (see ``inbox``).
+can also carry hooks: they tell the General about reports (see ``inbox``) and keep the folders of
+the workers it closes (see ``guard``).
 """
 
 import json
@@ -12,6 +13,7 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
+from .guard import MATCHER
 from .inbox import WAIT_SECONDS
 from .render import block_items, block_lines, split_frontmatter
 from .servers import claude_tool
@@ -76,10 +78,24 @@ def _server_list(lines: Sequence[str]) -> list[str]:
     return [("    " if line[base] == " " else "  - ") + line[base:] for line in used]
 
 
+def _hooks(watch: str | None, guard: str | None) -> list[str]:
+    """Render the hooks: ``guard`` around closing a worker, ``watch`` after each turn."""
+    out = ["hooks:"] if watch or guard else []
+    if guard:
+        for event in ("PreToolUse", "PostToolUse"):
+            out += [
+                f"  {event}:",
+                f"    - matcher: {json.dumps(MATCHER)}",
+                "      hooks:",
+                "        - type: command",
+                f"          command: {json.dumps(guard)}",
+            ]
+    return out + (_watch_hook(watch) if watch else [])
+
+
 def _watch_hook(command: str) -> list[str]:
     """Render the hook that runs ``command`` in the background after each turn."""
     return [
-        "hooks:",
         "  Stop:",
         "    - hooks:",
         "        - type: command",
@@ -90,7 +106,11 @@ def _watch_hook(command: str) -> list[str]:
 
 
 def render_agent(
-    profile: str, effort: str | None, servers: Sequence[str], watch: str | None = None
+    profile: str,
+    effort: str | None,
+    servers: Sequence[str],
+    watch: str | None = None,
+    guard: str | None = None,
 ) -> str:
     """Build the agent file that goes with a rendered CAO profile.
 
@@ -102,6 +122,7 @@ def render_agent(
         effort: The role's reasoning effort, or None.
         servers: The chosen servers, each ``NAME`` or ``NAME/tool``.
         watch: Command that waits for reports and wakes the role, or None for no hook.
+        guard: Command that keeps CAO from deleting a worker's folder, or None for no hook.
 
     Returns:
         The agent file text.
@@ -124,8 +145,7 @@ def render_agent(
     out += ["tools:", *(f"  - {json.dumps(t)}" for t in _tools(allowed, servers))]
     if own := _server_list(block_lines(fm, "mcpServers")):
         out += ["mcpServers:", *own]
-    if watch:
-        out += _watch_hook(watch)
+    out += _hooks(watch, guard)
     return "\n".join([*out, "---"]) + "\n" + body
 
 
