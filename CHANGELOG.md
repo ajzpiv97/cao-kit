@@ -5,6 +5,7 @@
 Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool install --prerelease allow caokit`.
 
 ### Added
+- `.caokit/TASKS.md` lists the open tasks. caokit writes it from the task files at `caokit launch`, `caokit restart` and `caokit tasks`, and through a hook each time a Claude General saves a file, which also tells the General when a task file has no valid state. `BACKLOG.md` now holds only notes and starts with "Resume here"; `caokit launch` says when it gets long. An existing `BACKLOG.md` is not changed. Run `caokit install` again and restart running sessions.
 - `caokit cleanup` deletes the folders of finished workers and the `cao/*` branches you merged. It lists them and asks first; `--dry-run` only lists and `--yes` does not ask. Folders with unsaved files or a `.env*` file are kept unless you name them with `--only ID --discard`. Unmerged branches and running workers are never touched.
 - `caokit restart` stops the session and launches it again. It deletes nothing.
 - `--dry-run` for `caokit stop`, `caokit restart` and `caokit cleanup` shows what would happen and changes nothing.
@@ -24,6 +25,7 @@ Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool ins
 - `caokit stop --worker ID` stops one worker and leaves the session up. A live test (2026-11-16) showed the General cannot do this itself while its handoff to that worker is running: `caokit send` is refused, a typed message waits about two minutes, and the General then has no terminal ID to delete. Afterwards the command leaves a message in the General's CAO inbox, which it reads when next idle (about 90 seconds later in the live run, once Claude Code moved the waiting handoff to the background).
 
 ### Changed
+- `caokit launch` and `caokit restart` also accept merged tasks and archive finished task files, as `caokit tasks` does.
 - `caokit launch` and `caokit restart` empty `.caokit/TEAM.md` when they start a new session, because the workers it lists are gone. The last one is kept as `.caokit/TEAM-previous.md`. The General now keeps one short row per existing worker and removes it when the worker is closed. Before, the file only grew. Run `caokit install` again.
 - **Stopping an agent no longer deletes its work.** CAO force-deletes a worker's folder when the worker stops, with everything that is not committed. A `caokit stop` lost a worker's files this way on 2026-12-27. caokit now locks the folder: through a hook as soon as a Claude General assigns the worker, and in `caokit stop` and `caokit stop --worker` with any General. That hook also blocks `handoff` with `use_worktree`, whose folder CAO deletes by itself. `caokit reset` no longer calls `cao shutdown`, for the same reason. With a General on another tool, closing a worker or using `cao shutdown` directly still deletes its folder. Run `caokit install` again and restart running sessions.
 - `caokit worktrees` lists folders and branches separately, with the number of unsaved files.

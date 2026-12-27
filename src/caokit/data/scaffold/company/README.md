@@ -3,6 +3,9 @@
 This directory is the persistent coordination layer for the CAO agent-company prototype.
 
 ```text
+TASKS.md     Open tasks, written by caokit from the task files; never edit it
+BACKLOG.md   Where the work stands, ideas and open questions
+TEAM.md      The workers of this session
 contracts/   Operating rules
 prompts/     General runbooks
  tasks/      Approved task definitions

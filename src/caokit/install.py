@@ -15,6 +15,7 @@ from .guard import guard_command
 from .inbox import reporting_section, watch_command
 from .render import profile_name, render_profile
 from .roster import check_roster
+from .tasklist import list_command
 
 # Profile names used by the pre-v1 bash kit. They stay in CAO's global store
 # after migrating, so `install` offers to move them away.
@@ -106,7 +107,7 @@ def render_agents(cfg: Config, profiles: dict[str, str]) -> dict[str, str]:
         hooked = role == "general" and general_watches(cfg)
         if b.claude_servers or hooked:
             name = profile_name(role, b.tool, cfg.project)
-            hooks = (watch_command(), guard_command()) if hooked else (None, None)
+            hooks = (watch_command(), guard_command(), list_command()) if hooked else ()
             out[name] = render_agent(profiles[name], b.effort, b.claude_servers, *hooks)
     return out
 
