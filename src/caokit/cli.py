@@ -54,6 +54,8 @@ from .mcp_servers import (
     set_claude_server,
 )
 from .merges import accept_merged
+from .pet import PetError
+from .pet import start as start_pet
 from .project import (
     check_effective,
     effective_config,
@@ -543,6 +545,16 @@ def _prepare_notes(req: _Launch) -> None:
         )
 
 
+def _show_pet(session: str, demo: bool = False) -> int:
+    """Put the desktop pet on the screen and return the exit code. A failure stops nothing else."""
+    try:
+        print(start_pet(session, demo))
+    except (PetError, OSError, subprocess.TimeoutExpired) as e:
+        print(f"error: no pet: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _start(req: _Launch, a: argparse.Namespace) -> int:
     """Start the General of a checked request and return the exit code."""
     sessions = _capture(["tmux", "list-sessions", "-F", "#{session_name}"])[1].splitlines()
@@ -550,6 +562,9 @@ def _start(req: _Launch, a: argparse.Namespace) -> int:
         print(f"New session, so TEAM.md starts empty. The last one is in .caokit/{previous.name}.")
     _prepare_notes(req)
     _announce_unsaved(req)
+    if a.pet:
+        # Now, because an attached launch keeps the terminal. It sleeps until the General is up.
+        _show_pet(session_id(req.name))
     argv = build_launch_argv(
         req.repo,
         req.general,
@@ -620,6 +635,16 @@ def cmd_status(a: argparse.Namespace) -> int:
         return 1
     codes = [_run(argv) for argv in build_status_argv(session_id(name))]
     return max(codes)
+
+
+def cmd_pet(a: argparse.Namespace) -> int:
+    """Run ``caokit pet [repo]``: put the project's desktop pet on the screen."""
+    try:
+        _, _, name = _session_of(a)
+    except ConfigError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return _show_pet(session_id(name), a.demo)
 
 
 def cmd_send(a: argparse.Namespace) -> int:
@@ -1318,6 +1343,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         q.add_argument("--prompt-file", metavar="FILE", help="send this file as the first message")
         q.add_argument("--headless", action="store_true", help="start detached")
         q.add_argument("--auto-approve", action="store_true", help="skip CAO's launch confirmation")
+        q.add_argument("--pet", action="store_true", help="also show the desktop pet")
         q.add_argument(
             "--async",
             dest="no_wait",
@@ -1345,6 +1371,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     st = sub.add_parser("status", help="show sessions and this project's workers")
     st.add_argument("repo", nargs="?", default=".")
     st.set_defaults(fn=cmd_status)
+    pt = sub.add_parser("pet", help="put a small general on your desktop that calls you")
+    pt.add_argument("repo", nargs="?", default=".")
+    pt.add_argument("--demo", action="store_true", help="show its moods in turn; sends nothing")
+    pt.set_defaults(fn=cmd_pet)
     sd = sub.add_parser("send", help="send a message to the project's General")
     sd.add_argument("message")
     sd.add_argument("--repo", default=".")

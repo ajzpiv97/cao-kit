@@ -299,6 +299,28 @@ its `tools` list still limits what it can call.
 Claude Code is the only tool that can be woken this way. With a General on another tool, workers use
 CAO's `send_message`, which pastes: don't leave a draft in that terminal.
 
+### Desktop pet
+
+`caokit launch /path/to/repo --pet` starts the General and puts a small general on your desktop. For a
+session that already runs, use `caokit pet /path/to/repo`. The pet stays when you close the terminal.
+
+- It opens a bubble and makes a sound when the General has a question, is done or something failed. It
+  stays quiet while agents work.
+- Type in the bubble to talk to the General; the answer appears there in full. It sends nothing when the
+  General is busy, waits in a menu, or has a draft in its input box, and gives you your text back.
+- "Open terminal" goes to the terminal that already shows the session, at the agent the bubble is about.
+  In Terminal and iTerm2 it picks the tab; macOS asks once whether to allow that. In other apps you pick
+  the tab yourself.
+- Click the pet to open or close the bubble and drag it to move it. Drag an upper corner of the bubble to
+  stretch it. Right-click for other looks, your own drawings, mute and quit.
+- For your own drawings, choose "Open my art folder" and put in `pet.png`, or one for each mood:
+  `working.png`, `question.png`, `done.png`, `problem.png` and `asleep.png`. Then choose "Reload my art".
+
+The window is a small Swift program that caokit builds on your Mac at the first start, so it needs Apple's
+command line tools (`xcode-select --install`). It talks only to the CAO server on your machine. The empty
+input box is recognised in Claude Code only, so with a General on another tool the pet shows its state but
+does not send.
+
 ## Commands
 
 Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless you pass `--yes`.
@@ -321,8 +343,9 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | Command | Purpose |
 |---|---|
 | `caokit server` | Run `cao-server` (tmux backend) in the foreground |
-| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`. A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md`. Also does what `caokit tasks` does, without the listing |
+| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`, `--pet` (also show the [desktop pet](#desktop-pet)). A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md`. Also does what `caokit tasks` does, without the listing |
 | `caokit status [REPO]` | Show sessions and workers |
+| `caokit pet [REPO] [--demo]` | Put a small general on your desktop that calls you when the General needs you ([desktop pet](#desktop-pet)). `--demo` shows its moods and sends nothing |
 | `caokit send MESSAGE [--repo REPO] [--timeout S]` | Message the General (waits up to 600 s by default) |
 | `caokit stop [REPO] [--dry-run]` | Stop every agent of the session. Worker folders stay as they are, uncommitted files included |
 | `caokit stop [REPO] --worker ID` | Stop one worker (ID from `caokit status`); the session and the General stay up, and the General is told. The worker's folder stays |

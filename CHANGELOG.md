@@ -5,6 +5,7 @@
 Pre-releases (`0.3.0.devN`) are published to PyPI; install one with `uv tool install --prerelease allow caokit`.
 
 ### Added
+- `caokit launch --pet`, or `caokit pet` for a session that already runs, puts a small general on your desktop. It calls you when the General has a question, is done or something failed, lets you answer from its bubble, and opens the terminal that shows the session. It never sends while the General has a draft in its input box. You can use your own drawings. The first start builds its window, which needs Apple's command line tools.
 - `.caokit/TASKS.md` lists the open tasks. caokit writes it from the task files at `caokit launch`, `caokit restart` and `caokit tasks`, and through a hook each time a Claude General saves a file, which also tells the General when a task file has no valid state. `BACKLOG.md` now holds only notes and starts with "Resume here"; `caokit launch` says when it gets long. An existing `BACKLOG.md` is not changed. Run `caokit install` again and restart running sessions.
 - `caokit cleanup` deletes the folders of finished workers and the `cao/*` branches you merged. It lists them and asks first; `--dry-run` only lists and `--yes` does not ask. Folders with unsaved files or a `.env*` file are kept unless you name them with `--only ID --discard`. Unmerged branches and running workers are never touched.
 - `caokit restart` stops the session and launches it again. It deletes nothing.

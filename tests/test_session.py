@@ -3,6 +3,7 @@ import io
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest import mock
 
 from caokit import cli
@@ -15,6 +16,7 @@ from caokit.launch import (
     session_id,
     session_name,
 )
+from caokit.pet import PetError
 
 
 def good_config() -> Config:
@@ -119,6 +121,23 @@ class SessionCliTests(unittest.TestCase):
         self.assertEqual(argv[-2:], ["--", "do the thing"])
         self.assertEqual(argv[argv.index("--agents") + 1], "pj_general-claude")
         self.assertEqual(argv[argv.index("--session-name") + 1], "pj")
+
+    def test_the_pet_comes_with_a_launch_only_when_asked_and_before_it(self):
+        with mock.patch("caokit.cli.start_pet", return_value="on screen") as start:
+            self.assertEqual(self.run_cli("launch", str(self.repo))[0], 0)
+            start.assert_not_called()
+            order = []
+            start.side_effect = lambda *a: order.append(cast(mock.Mock, cli._run).call_count)
+            code, calls, _ = self.run_cli("launch", str(self.repo), "--pet")
+        start.assert_called_once_with("cao-pj", False)
+        self.assertEqual(order, [0])  # an attached launch only returns when the human leaves
+        self.assertEqual((code, calls[0][:2]), (0, ["cao", "launch"]))
+
+    def test_a_pet_that_cannot_start_does_not_stop_the_general(self):
+        with mock.patch("caokit.cli.start_pet", side_effect=PetError("no tools")):
+            code, calls, err = self.run_cli("launch", str(self.repo), "--pet")
+        self.assertEqual((code, calls[0][:2]), (0, ["cao", "launch"]))
+        self.assertIn("no pet: no tools", err)
 
     def test_empty_prompt_file_is_an_error_not_a_silent_launch(self):
         prompt = self.repo / "empty.md"
