@@ -469,7 +469,7 @@ class StartTests(unittest.TestCase):
         ):
             self.assertEqual(cli.main(["pet", str(self.cache), "--demo"]), 1)
         start.assert_called_once_with("cao-app", True)
-        self.assertEqual(err.getvalue(), "error: no tools\n")
+        self.assertEqual(err.getvalue(), "error: no pet: no tools\n")
 
 
 class WindowSourceTests(unittest.TestCase):

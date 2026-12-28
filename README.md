@@ -301,7 +301,8 @@ CAO's `send_message`, which pastes: don't leave a draft in that terminal.
 
 ### Desktop pet
 
-`caokit pet /path/to/repo` puts a small general on your desktop. It stays when you close the terminal.
+`caokit launch /path/to/repo --pet` starts the General and puts a small general on your desktop. For a
+session that already runs, use `caokit pet /path/to/repo`. The pet stays when you close the terminal.
 
 - It opens a bubble and makes a sound when the General has a question, is done or something failed. It
   stays quiet while agents work.
@@ -342,7 +343,7 @@ Destructive commands (`uninstall`, `tasks prune`, `reset`) are dry runs unless y
 | Command | Purpose |
 |---|---|
 | `caokit server` | Run `cao-server` (tmux backend) in the foreground |
-| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`. A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md`. Also does what `caokit tasks` does, without the listing |
+| `caokit launch [REPO]` | Start the project's General; `--prompt-file F`, `--headless`, `--auto-approve`, `--async`, `--pet` (also show the [desktop pet](#desktop-pet)). A new session starts with an empty `TEAM.md`; the last one is kept as `TEAM-previous.md`. Also does what `caokit tasks` does, without the listing |
 | `caokit status [REPO]` | Show sessions and workers |
 | `caokit pet [REPO] [--demo]` | Put a small general on your desktop that calls you when the General needs you ([desktop pet](#desktop-pet)). `--demo` shows its moods and sends nothing |
 | `caokit send MESSAGE [--repo REPO] [--timeout S]` | Message the General (waits up to 600 s by default) |

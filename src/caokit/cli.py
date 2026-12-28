@@ -545,6 +545,16 @@ def _prepare_notes(req: _Launch) -> None:
         )
 
 
+def _show_pet(session: str, demo: bool = False) -> int:
+    """Put the desktop pet on the screen and return the exit code. A failure stops nothing else."""
+    try:
+        print(start_pet(session, demo))
+    except (PetError, OSError, subprocess.TimeoutExpired) as e:
+        print(f"error: no pet: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
 def _start(req: _Launch, a: argparse.Namespace) -> int:
     """Start the General of a checked request and return the exit code."""
     sessions = _capture(["tmux", "list-sessions", "-F", "#{session_name}"])[1].splitlines()
@@ -552,6 +562,9 @@ def _start(req: _Launch, a: argparse.Namespace) -> int:
         print(f"New session, so TEAM.md starts empty. The last one is in .caokit/{previous.name}.")
     _prepare_notes(req)
     _announce_unsaved(req)
+    if a.pet:
+        # Now, because an attached launch keeps the terminal. It sleeps until the General is up.
+        _show_pet(session_id(req.name))
     argv = build_launch_argv(
         req.repo,
         req.general,
@@ -628,11 +641,10 @@ def cmd_pet(a: argparse.Namespace) -> int:
     """Run ``caokit pet [repo]``: put the project's desktop pet on the screen."""
     try:
         _, _, name = _session_of(a)
-        print(start_pet(session_id(name), a.demo))
-    except (ConfigError, PetError, OSError, subprocess.TimeoutExpired) as e:
+    except ConfigError as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
-    return 0
+    return _show_pet(session_id(name), a.demo)
 
 
 def cmd_send(a: argparse.Namespace) -> int:
@@ -1331,6 +1343,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         q.add_argument("--prompt-file", metavar="FILE", help="send this file as the first message")
         q.add_argument("--headless", action="store_true", help="start detached")
         q.add_argument("--auto-approve", action="store_true", help="skip CAO's launch confirmation")
+        q.add_argument("--pet", action="store_true", help="also show the desktop pet")
         q.add_argument(
             "--async",
             dest="no_wait",
