@@ -54,6 +54,8 @@ from .mcp_servers import (
     set_claude_server,
 )
 from .merges import accept_merged
+from .pet import PetError
+from .pet import start as start_pet
 from .project import (
     check_effective,
     effective_config,
@@ -620,6 +622,17 @@ def cmd_status(a: argparse.Namespace) -> int:
         return 1
     codes = [_run(argv) for argv in build_status_argv(session_id(name))]
     return max(codes)
+
+
+def cmd_pet(a: argparse.Namespace) -> int:
+    """Run ``caokit pet [repo]``: put the project's desktop pet on the screen."""
+    try:
+        _, _, name = _session_of(a)
+        print(start_pet(session_id(name), a.demo))
+    except (ConfigError, PetError, OSError, subprocess.TimeoutExpired) as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
 
 
 def cmd_send(a: argparse.Namespace) -> int:
@@ -1345,6 +1358,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     st = sub.add_parser("status", help="show sessions and this project's workers")
     st.add_argument("repo", nargs="?", default=".")
     st.set_defaults(fn=cmd_status)
+    pt = sub.add_parser("pet", help="put a small general on your desktop that calls you")
+    pt.add_argument("repo", nargs="?", default=".")
+    pt.add_argument("--demo", action="store_true", help="show its moods in turn; sends nothing")
+    pt.set_defaults(fn=cmd_pet)
     sd = sub.add_parser("send", help="send a message to the project's General")
     sd.add_argument("message")
     sd.add_argument("--repo", default=".")
